@@ -23,9 +23,13 @@
     <td><img src="docs/screenshots/chart.png" alt="场景图 / 章节导航" width="100%"></td>
     <td><img src="docs/screenshots/save.png" alt="存档面板" width="100%"></td>
   </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/murasame.png" alt="角色立绘（丛雨）：私服 + 腕差分 + 表情合成" width="100%"></td>
+  </tr>
 </table>
 
 > 截图来自本机 `yuzu-cli web --data 千恋万花` 实机运行：标题屏 → 开始游戏 → 剧情推进 → 场景图 → 存档。
+> 最后一张为丛雨立绘合成结果（`私服` + `私服腕差分` + 表情 `困ったb照れる2e照れる2m`，3/3 层）。
 > 没有测试素材？[下载《千恋万花》APK](https://pan.quark.cn/s/d45fddf1bac7)（夸克网盘，仅用于兼容性验证）。
 
 ---
