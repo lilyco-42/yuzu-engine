@@ -557,7 +557,7 @@ fn cmd_play(file: &str, scene: Option<&str>) -> Result<()> {
 
 // ---------- 傻瓜模式:APK → 提取 → Web ----------
 
-/// 内嵌的 web 播放器资源(engine/web/),让独立安装的二进制无需外部文件即可运行。
+/// 内嵌的 web 播放器资源(web/),让独立安装的二进制无需外部文件即可运行。
 /// `CARGO_MANIFEST_DIR` 经 rust-embed 的 interpolate-folder-path feature 展开,
 /// 从任意工作目录都能定位源码内的 web/(发布 verify 亦同)。
 #[derive(rust_embed::RustEmbed)]

@@ -5,9 +5,7 @@ Project2(柚子社)引擎命令行工具 —— PSB / SCN / PIMG / TLG / XP3 检
 ## 安装
 
 ```bash
-cargo binstall yuzu-cli    # 预编译(推荐)
-# 或
-cargo install yuzu-cli
+cargo install --path crates/yuzu-cli
 ```
 
 ## 用法
@@ -24,4 +22,4 @@ yuzu-cli xp3 list 归档.xp3
 yuzu-cli scn dump 剧本.scn --lang cn
 ```
 
-完整文档见仓库根 [`README.md`](../../README.md) 与 [`engine/README.md`](../README.md)。
+预编译二进制见 [GitHub Releases](https://github.com/lilyco-42/yuzu-engine/releases)，完整用法见仓库 [README](../../README.md)。
