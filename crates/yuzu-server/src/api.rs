@@ -27,9 +27,14 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::decode;
 use crate::repo::ArchiveRepo;
 
+/// 解码图像缓存类型(键:归档名+条目路径;值:PNG 字节 + MIME)。
+pub type ImageCache = moka::sync::Cache<(String, String), (Arc<Vec<u8>>, &'static str)>;
+
 pub struct AppState {
     pub repo: Arc<ArchiveRepo>,
     pub web_dir: PathBuf,
+    /// 解码图像缓存(键:归档名+条目路径;权重:字节数)。重复请求不再解码。
+    pub image_cache: ImageCache,
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -44,6 +49,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(api_routes(state))
         .fallback_service(serve)
         .layer(no_cache)
+        // 压缩最外层:JSON/HTML/JS/WASM 显著减小;已压缩的 WebP/M4A 由 Content-Type 谓词跳过。
+        .layer(tower_http::compression::CompressionLayer::new())
 }
 
 /// 纯 API 路由(无静态回退),供嵌入式宿主(如 yuzu-cli web)自行挂载静态资源。
@@ -85,13 +92,16 @@ async fn list_archives(State(st): State<Arc<AppState>>) -> impl IntoResponse {
 }
 
 async fn archive_files(AxPath(name): AxPath<String>, State(st): State<Arc<AppState>>) -> Response {
-    match st.repo.entries(&name) {
-        Ok(files) => (
+    let repo = st.repo.clone();
+    let name2 = name.clone();
+    match tokio::task::spawn_blocking(move || repo.entries(&name2)).await {
+        Ok(Ok(files)) => (
             StatusCode::OK,
             Json(json!({ "archive": name, "count": files.len(), "files": files })),
         )
             .into_response(),
-        Err(e) => err_response(StatusCode::NOT_FOUND, &e.to_string()),
+        Ok(Err(e)) => err_response(StatusCode::NOT_FOUND, &e.to_string()),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -105,12 +115,16 @@ async fn archive_file(
     Query(q): Query<EntryQuery>,
     State(st): State<Arc<AppState>>,
 ) -> Response {
-    match st.repo.read(&name, &q.path) {
-        Ok(bytes) => {
+    let repo = st.repo.clone();
+    let name2 = name.clone();
+    let path2 = q.path.clone();
+    match tokio::task::spawn_blocking(move || repo.read(&name2, &path2)).await {
+        Ok(Ok(bytes)) => {
             let mime = decode::content_type(&q.path, &bytes);
             bytes_response(bytes, mime)
         }
-        Err(e) => err_response(StatusCode::NOT_FOUND, &e.to_string()),
+        Ok(Err(e)) => err_response(StatusCode::NOT_FOUND, &e.to_string()),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -119,12 +133,19 @@ async fn archive_scn(
     Query(q): Query<EntryQuery>,
     State(st): State<Arc<AppState>>,
 ) -> Response {
-    let out = st.repo.read(&name, &q.path).and_then(|bytes| {
-        decode::decompile_scn(&bytes).map_err(|e| anyhow::anyhow!("反编译失败: {e}"))
-    });
+    let repo = st.repo.clone();
+    let name2 = name.clone();
+    let path2 = q.path.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        repo.read(&name2, &path2).and_then(|bytes| {
+            decode::decompile_scn(&bytes).map_err(|e| anyhow::anyhow!("反编译失败: {e}"))
+        })
+    })
+    .await;
     match out {
-        Ok(text) => bytes_response(text.into_bytes(), "text/plain; charset=utf-8"),
-        Err(e) => err_response(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
+        Ok(Ok(text)) => bytes_response(text.into_bytes(), "text/plain; charset=utf-8"),
+        Ok(Err(e)) => err_response(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -133,12 +154,27 @@ async fn archive_img(
     Query(q): Query<EntryQuery>,
     State(st): State<Arc<AppState>>,
 ) -> Response {
-    let out = st.repo.read(&name, &q.path).and_then(|bytes| {
-        decode::decode_image(&bytes).map_err(|e| anyhow::anyhow!("解码失败: {e}"))
-    });
+    let key = (name.clone(), q.path.clone());
+    if let Some((bytes, mime)) = st.image_cache.get(&key) {
+        return bytes_response((*bytes).clone(), mime);
+    }
+    let repo = st.repo.clone();
+    let name2 = name.clone();
+    let path2 = q.path.clone();
+    let out = tokio::task::spawn_blocking(move || {
+        repo.read(&name2, &path2).and_then(|bytes| {
+            decode::decode_image(&bytes).map_err(|e| anyhow::anyhow!("解码失败: {e}"))
+        })
+    })
+    .await;
     match out {
-        Ok((bytes, mime)) => bytes_response(bytes, mime),
-        Err(e) => err_response(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
+        Ok(Ok((bytes, mime))) => {
+            let arc = Arc::new(bytes);
+            st.image_cache.insert(key, (arc.clone(), mime));
+            bytes_response((*arc).clone(), mime)
+        }
+        Ok(Err(e)) => err_response(StatusCode::UNPROCESSABLE_ENTITY, &e.to_string()),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 

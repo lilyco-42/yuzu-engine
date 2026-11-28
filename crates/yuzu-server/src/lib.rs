@@ -23,9 +23,16 @@ pub fn serve(data: impl Into<String>, web: impl Into<String>, addr: impl Into<St
         .enable_all()
         .build()?;
     rt.block_on(async {
+        let image_cache: api::ImageCache = moka::sync::Cache::builder()
+                .max_capacity(128 * 1024 * 1024)
+                .weigher(|_k: &(String, String), v: &(Arc<Vec<u8>>, &'static str)| {
+                    v.0.len() as u32
+                })
+                .build();
         let state = Arc::new(api::AppState {
             repo: Arc::new(ArchiveRepo::new(&data)),
             web_dir: PathBuf::from(&web),
+            image_cache,
         });
         let app = api::router(state);
         let listener = tokio::net::TcpListener::bind(&addr).await?;

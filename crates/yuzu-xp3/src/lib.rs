@@ -29,6 +29,7 @@ pub mod scenario;
 
 pub use crypt::{CxScheme, NanaDecryptor, Riddle, Scheme, Simple, SimpleKind, YuzDecryptor};
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -111,10 +112,29 @@ pub struct Xp3File {
 }
 
 /// 已解析的 XP3 归档。
+/// 归档数据持有方式:内存字节(浏览器/wasm)或 mmap(服务端文件)。
+enum ArchiveData {
+    Owned(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Mapped(memmap2::Mmap),
+}
+
+impl AsRef<[u8]> for ArchiveData {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            ArchiveData::Owned(bytes) => bytes,
+            #[cfg(not(target_arch = "wasm32"))]
+            ArchiveData::Mapped(map) => map,
+        }
+    }
+}
+
 pub struct Xp3Archive {
-    data: Vec<u8>,
+    data: ArchiveData,
     version: u8,
     files: Vec<Xp3File>,
+    /// 文件名 → files 下标(查找 O(1);重名保留首个,与旧线性 find 语义一致)
+    index: HashMap<String, usize>,
 }
 
 impl std::fmt::Debug for Xp3Archive {
@@ -129,20 +149,40 @@ impl std::fmt::Debug for Xp3Archive {
 impl Xp3Archive {
     /// 从完整归档字节解析(校验魔数与索引,不解压文件数据)。
     pub fn open(data: &[u8]) -> Result<Self> {
-        if !data.starts_with(XP3_MAGIC) {
+        Self::from_data(ArchiveData::Owned(data.to_vec()))
+    }
+
+    fn from_data(data: ArchiveData) -> Result<Self> {
+        let bytes = data.as_ref();
+        if !bytes.starts_with(XP3_MAGIC) {
             return Err(Error::NotXp3);
         }
-        let version = detect_version(data)?;
-        let table_offset = table_offset(data, version)?;
-        let files = parse_table(data, table_offset)?;
+        let version = detect_version(bytes)?;
+        let table_offset = table_offset(bytes, version)?;
+        let files = parse_table(bytes, table_offset)?;
+        let mut index = HashMap::with_capacity(files.len());
+        for (i, file) in files.iter().enumerate() {
+            index.entry(file.name.clone()).or_insert(i);
+        }
         Ok(Xp3Archive {
-            data: data.to_vec(),
+            data,
             version,
             files,
+            index,
         })
     }
 
-    /// 从文件路径读取并解析。
+    /// 从文件路径读取并解析。服务端使用 mmap,避免把 600MB+ 归档整包读入堆。
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_file(path: impl AsRef<Path>) -> Result<Self> {
+        let file = fs::File::open(path)?;
+        // SAFETY: 映射只读;归档在服务生命周期内视为不可变,更新需重启服务。
+        let map = unsafe { memmap2::Mmap::map(&file)? };
+        Self::from_data(ArchiveData::Mapped(map))
+    }
+
+    /// wasm 目标没有 mmap,保持整包读取(浏览器内本地 XP3 模式)。
+    #[cfg(target_arch = "wasm32")]
     pub fn open_file(path: impl AsRef<Path>) -> Result<Self> {
         let data = fs::read(path)?;
         Self::open(&data)
@@ -165,7 +205,7 @@ impl Xp3Archive {
     }
 
     pub fn file(&self, name: &str) -> Option<&Xp3File> {
-        self.files.iter().find(|f| f.name == name)
+        self.index.get(name).and_then(|&i| self.files.get(i))
     }
 
     /// 解压并返回文件原始字节(不解密)。
@@ -227,7 +267,7 @@ impl Xp3Archive {
     fn slice(&self, offset: u64, len: u64) -> Option<&[u8]> {
         let start = usize::try_from(offset).ok()?;
         let end = usize::try_from(offset.checked_add(len)?).ok()?;
-        self.data.get(start..end)
+        self.data.as_ref().get(start..end)
     }
 }
 

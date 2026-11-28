@@ -15,7 +15,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 axum = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "signal"] }
-tower-http = { version = "0.5", features = ["fs", "set-header"] }
+tower-http = { version = "0.5", features = ["fs", "set-header", "compression-gzip", "compression-br", "compression-deflate"] }
+moka = { version = "0.12", features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yuzu-xp3 = { path = "../yuzu-xp3" }

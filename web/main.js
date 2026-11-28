@@ -45,6 +45,7 @@ const DEFAULT_SETTINGS = { bgm: 0.8, voice: 1.0, speed: 0.8, lang: "zh" };
 let settings = { ...DEFAULT_SETTINGS };
 try { settings = Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); } catch {}
 let autoMode = false, skipMode = false, autoTimer = null;
+let lastChara = null; // 跳过模式只记录最后立绘,停止跳过时补合成
 const backlog = [];       // [{ who, text, scene, file, effectIndex, ts }]
 let lastVoiceSrc = null;  // 最近语音(点击 🔊 重放)
 let currentBgmName = null;   // 当前播放 BGM 名称(读档恢复用)
@@ -461,6 +462,7 @@ async function main() {
     $("ctl-auto").classList.remove("active");
     log(skipMode ? "[跳过] 开" : "[跳过] 关");
     if (skipMode) advanceEngine();
+    else if (lastChara) void showChara(lastChara.character, lastChara.faceIndex, lastChara.dressName);
   });
   $("ctl-backlog").addEventListener("click", openBacklog);
   $("ctl-save").addEventListener("click", () => openSaveModal(true));
@@ -1151,8 +1153,11 @@ async function showBackground(asset) {
 async function showChara(character, faceIndex, dressName) {
   // 立绘合成(对齐 APK):解析合成表,把 衣服层+腕差分+表情脸+附属 叠到画布。
   // faceIndex = stand options.face(如 "13"=不満げ),dressName = stand options.dress(如 "私服")。
+  lastChara = { character, faceIndex, dressName };
+  if (skipMode) return; // 跳过模式不合成,停止跳过时补一次
   try {
-    const png = await compositeStand(character, faceIndex, dressName);
+    // 跳过模式用户不看画面细节,用半分辨率合成(像素数 1/4),显著降低连续表情切换的卡顿。
+    const png = await compositeStand(character, faceIndex, dressName, skipMode ? 0.5 : 1);
     showBytes("chara", png);
     return;
   } catch (e) {
@@ -1308,10 +1313,11 @@ function canvasToPngBytes(canvas) {
 }
 
 /// 合成角色立绘 → PNG 字节(按角色+服装+表情索引缓存)。
-async function compositeStand(char, faceIndex, dressName) {
-  const cacheKey = `${char}|${dressName || "default"}|${faceIndex || "base"}`;
+async function compositeStand(char, faceIndex, dressName, scale = 1) {
+  const cacheKey = `${char}|${dressName || "default"}|${faceIndex || "base"}@${scale}`;
   const hit = standCompositeCache.get(cacheKey);
   if (hit) return hit;
+  const t0 = performance.now();
   const bodySet = `${char}a`; // 身体集 = 角色名+a(芦花 → 芦花a)
   const table = await getStandTable(char, bodySet);
   const faceName = await resolveFaceName(bodySet, faceIndex);
@@ -1320,20 +1326,20 @@ async function compositeStand(char, faceIndex, dressName) {
     || table.rows.find((r) => r.layer_type === 0 && r.group === 679 && r.name === "ベース");
   const layers = selectStandLayers(table, faceRow, dressName);
   const canvas = document.createElement("canvas");
-  canvas.width = 3600;
-  canvas.height = 5100;
+  canvas.width = Math.round(3600 * scale);
+  canvas.height = Math.round(5100 * scale);
   const ctx = canvas.getContext("2d");
   let drawn = 0;
   for (const layer of layers) {
     try {
       const img = await loadDecodedLayer(bodySet, layer.layer_id);
-      ctx.drawImage(img, layer.left, layer.top);
+      ctx.drawImage(img, layer.left * scale, layer.top * scale, img.width * scale, img.height * scale);
       drawn++;
     } catch { /* 单层失败忽略 */ }
   }
   const png = await canvasToPngBytes(canvas);
   standCompositeCache.set(cacheKey, png);
-  log(`[立绘合成] ${char} 服装${dressName || "默认"} 表情${faceIndex || "ベース"}(${faceName}) → ${drawn}/${layers.length} 层`);
+  log(`[立绘合成] ${char} 服装${dressName || "默认"} 表情${faceIndex || "ベース"}(${faceName}) → ${drawn}/${layers.length} 层 @${canvas.width}×${canvas.height} ${(performance.now() - t0).toFixed(0)}ms`);
   return png;
 }
 
@@ -1343,22 +1349,37 @@ async function prefetchSceneAssets(scn) {
   if (currentSource?.kind !== "backend") return;
   try {
     await ensureAssetIndex();
+    const t0 = performance.now();
     const jobs = [];
     for (const s of scn) {
       for (const st of s.steps) {
         if (st.type !== "command" || typeof st.value !== "string") continue;
         const v = st.value;
-        if (v.startsWith("bgm_")) jobs.push(prefetchBgm(v.slice(4)));
+        if (v.startsWith("bgm_")) jobs.push(() => prefetchBgm(v.slice(4)));
         else if (v.startsWith("cg_")) {
           const asset = v.slice(3);
-          jobs.push(asset.endsWith(".stand") ? prefetchChara(asset.slice(0, -6)) : prefetchBg(asset));
+          jobs.push(asset.endsWith(".stand")
+            ? () => prefetchChara(asset.slice(0, -6))
+            : () => prefetchBg(asset));
         }
       }
     }
-    await Promise.allSettled(jobs);
+    await runLimited(jobs, 6);
     const s = await cache.stats();
-    log(`[预取] ${scn.length} 场景 → ${jobs.length} 资源入缓存 (命中 ${s.hits}, 持久 ${s.persistHits})`);
+    log(`[预取] ${scn.length} 场景 → ${jobs.length} 资源入缓存 (命中 ${s.hits}, 持久 ${s.persistHits}, ${(performance.now() - t0).toFixed(0)}ms)`);
   } catch { /* 预取失败不影响播放 */ }
+}
+
+/// 并发上限执行(默认 6):避免几十个资源同时抢带宽/主线程。
+async function runLimited(tasks, limit = 6) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+    while (next < tasks.length) {
+      const task = tasks[next++];
+      try { await task(); } catch { /* 单个失败不影响其它 */ }
+    }
+  });
+  await Promise.all(workers);
 }
 
 async function prefetchBg(asset) {
