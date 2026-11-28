@@ -751,7 +751,7 @@ async function applyEffect(e, effectIndex) {
         {
           const asset = e.file || e.name;
           log(`[图层] ${e.layer} ${asset}${e.face ? " 表情" + e.face : ""}`);
-          if (e.layer === "Character") await showChara(asset.replace(/\.stand$/, ""), e.face);
+          if (e.layer === "Character") await showChara(asset.replace(/\.stand$/, ""), e.face, e.dress);
           else if (e.layer === "Stage" || e.layer === "Stage2" || e.layer === "Event") await showBackground(asset);
         }
         break;
@@ -1148,22 +1148,23 @@ async function showBackground(asset) {
   }
 }
 
-async function showChara(character, faceIndex) {
+async function showChara(character, faceIndex, dressName) {
   // 立绘合成(对齐 APK):解析合成表,把 衣服层+腕差分+表情脸+附属 叠到画布。
-  // faceIndex = stand options.face(如 "13"=不満げ),经 info.txt 映射到表情名。
+  // faceIndex = stand options.face(如 "13"=不満げ),dressName = stand options.dress(如 "私服")。
   try {
-    const png = await compositeStand(character, faceIndex);
+    const png = await compositeStand(character, faceIndex, dressName);
     showBytes("chara", png);
     return;
   } catch (e) {
     log(`  ↳ ${character} 合成失败(回退启发式): ${e?.message || e}`);
   }
-  // 回退:取 fgimage 中 `{character}a*.tlg` 的最大变体(无合成表时)
+  // 回退:取 fgimage 中 `{character}a_*.tlg` 的最大变体(无合成表时)
   await ensureAssetIndex();
   const prefix = character.toLowerCase() + "a";
   let best = null;
   for (const [key, v] of assetIndex) {
-    if (key.startsWith(prefix) && key !== prefix && !key.includes("_0_")) {
+    const tail = key.startsWith(prefix + "_") ? key.slice(prefix.length + 1) : "";
+    if (/^(?:\d+_)?\d+$/.test(tail)) {
       if (!best || v.size > best.size) best = v;
     }
   }
@@ -1221,9 +1222,19 @@ async function getStandTable(char, bodySet) {
   return table;
 }
 
-/// 选层:可见的身体层(layer_type=0, visible, 非表情组)+ 指定的表情行。
-function selectStandLayers(table, faceRow) {
-  const body = table.rows.filter((r) => r.layer_type === 0 && r.visible && r.group === 0);
+/// 选层:指定服装(如 私服/私服腕差分)+ 指定的表情行。
+/// 合成表里服装行通常 visible=0,需要按 stand options.dress 显式选择;
+/// 没有 dress 时回退到可见的身体层(旧行为,兼容芦花等角色)。
+function selectStandLayers(table, faceRow, dressName) {
+  let body = [];
+  if (dressName) {
+    body = table.rows.filter(
+      (r) => r.layer_type === 0 && (r.name === dressName || r.name === `${dressName}腕差分`),
+    );
+  }
+  if (body.length === 0) {
+    body = table.rows.filter((r) => r.layer_type === 0 && r.visible && r.group === 0);
+  }
   return faceRow ? [...body, faceRow] : body;
 }
 
@@ -1255,6 +1266,27 @@ async function resolveFaceName(bodySet, faceIndex) {
 }
 
 /// 解码 fgimage 图层图像为可绘制 Image。
+/// 不同角色的图层命名有两种:`芦花a_710.tlg` 与 `ムラサメa_0_1958.tlg`(带 `_0_` 中缀),
+/// 依次尝试以兼容两种归档。
+async function loadDecodedLayer(bodySet, layerId) {
+  const paths = [
+    `${bodySet}_${layerId}.tlg`,
+    `${bodySet}_0_${layerId}.tlg`,
+    `${bodySet}_${layerId}.png`,
+    `${bodySet}_0_${layerId}.png`,
+  ];
+  let lastErr = null;
+  for (const path of paths) {
+    try {
+      return await loadDecodedImage(path);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error(`图层 ${bodySet}_${layerId} 不存在`);
+}
+
+/// 解码 fgimage 图层图像为可绘制 Image。
 async function loadDecodedImage(path) {
   const bytes = await readImage({ kind: "backend", name: "fgimage1080.xp3" }, path);
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
@@ -1275,30 +1307,33 @@ function canvasToPngBytes(canvas) {
   });
 }
 
-/// 合成角色立绘 → PNG 字节(按角色+表情索引缓存)。faceIndex 如 "13"。
-async function compositeStand(char, faceIndex) {
-  const cacheKey = `${char}|${faceIndex || "base"}`;
+/// 合成角色立绘 → PNG 字节(按角色+服装+表情索引缓存)。
+async function compositeStand(char, faceIndex, dressName) {
+  const cacheKey = `${char}|${dressName || "default"}|${faceIndex || "base"}`;
   const hit = standCompositeCache.get(cacheKey);
   if (hit) return hit;
   const bodySet = `${char}a`; // 身体集 = 角色名+a(芦花 → 芦花a)
   const table = await getStandTable(char, bodySet);
   const faceName = await resolveFaceName(bodySet, faceIndex);
-  const faceRow = table.rows.find((r) => r.name === faceName)
-    || table.rows.find((r) => r.group === 679 && r.name === "ベース");
-  const layers = selectStandLayers(table, faceRow);
+  const faceRow = table.rows.find((r) => r.layer_type === 0 && r.name === faceName)
+    || table.rows.find((r) => r.layer_type === 0 && r.name === "ベース")
+    || table.rows.find((r) => r.layer_type === 0 && r.group === 679 && r.name === "ベース");
+  const layers = selectStandLayers(table, faceRow, dressName);
   const canvas = document.createElement("canvas");
   canvas.width = 3600;
   canvas.height = 5100;
   const ctx = canvas.getContext("2d");
+  let drawn = 0;
   for (const layer of layers) {
     try {
-      const img = await loadDecodedImage(`${bodySet}_${layer.layer_id}.tlg`);
+      const img = await loadDecodedLayer(bodySet, layer.layer_id);
       ctx.drawImage(img, layer.left, layer.top);
+      drawn++;
     } catch { /* 单层失败忽略 */ }
   }
   const png = await canvasToPngBytes(canvas);
   standCompositeCache.set(cacheKey, png);
-  log(`[立绘合成] ${char} 表情${faceIndex || "ベース"}(${faceName}) → ${layers.length} 层`);
+  log(`[立绘合成] ${char} 服装${dressName || "默认"} 表情${faceIndex || "ベース"}(${faceName}) → ${drawn}/${layers.length} 层`);
   return png;
 }
 
@@ -1336,7 +1371,8 @@ async function prefetchChara(character) {
   const prefix = character.toLowerCase() + "a";
   let best = null;
   for (const [key, v] of assetIndex) {
-    if (key.startsWith(prefix) && key !== prefix && !key.includes("_0_")) {
+    const tail = key.startsWith(prefix + "_") ? key.slice(prefix.length + 1) : "";
+    if (/^(?:\d+_)?\d+$/.test(tail)) {
       if (!best || v.size > best.size) best = v;
     }
   }
