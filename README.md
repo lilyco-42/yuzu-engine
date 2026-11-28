@@ -12,8 +12,27 @@
 
 ---
 
+## 截图
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/title.png" alt="标题屏" width="100%"></td>
+    <td><img src="docs/screenshots/gameplay.png" alt="剧情画面" width="100%"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/chart.png" alt="场景图 / 章节导航" width="100%"></td>
+    <td><img src="docs/screenshots/save.png" alt="存档面板" width="100%"></td>
+  </tr>
+</table>
+
+> 截图来自本机 `yuzu-cli web --data 千恋万花` 实机运行：标题屏 → 开始游戏 → 剧情推进 → 场景图 → 存档。
+> 没有测试素材？[下载《千恋万花》APK](https://pan.quark.cn/s/d45fddf1bac7)（夸克网盘，仅用于兼容性验证）。
+
+---
+
 ## 目录
 
+- [截图](#截图)
 - [0. 一键安装与傻瓜玩法](#0-一键安装与傻瓜玩法)
 - [1. 我有 APK,怎么玩](#1-我有-apk怎么玩)
 - [2. 快速开始(已有解包数据)](#2-快速开始已有解包数据)
@@ -21,6 +40,7 @@
 - [4. 命令行工具](#4-命令行工具)
 - [5. 从源码构建](#5-从源码构建)
 - [6. 常见问题](#6-常见问题)
+- [7. 测试素材](#7-测试素材)
 
 ---
 
@@ -200,3 +220,33 @@ cargo test --workspace
 
 **Q: 数据目录结构?**
 服务端扫描 `--data` 目录下所有 `*.xp3`,无需预先解包;播放器按需懒加载。
+
+---
+
+## 7. 测试素材
+
+### 完整 APK
+
+《千恋万花》Android 版 APK（1.68 GiB），用于引擎兼容性验证：
+
+- **下载**：[夸克网盘](https://pan.quark.cn/s/d45fddf1bac7)（永久有效，无提取码）
+- **SHA-1**：`deb51f030f11223a516b96fc4f05486a2f3ede3d`
+
+> 仅供持有合法游戏副本的用户做兼容性测试，请勿用于分发或其他用途。
+
+下载后一条命令启动：
+
+```bash
+yuzu-cli 千恋万花.apk
+```
+
+### 仓库内置样本
+
+- `web/data/realgame.xp3` / `web/data/game.xp3`：小型 XP3 归档，可直接验证解包、剧本编译和资源解码。
+- `crates/yuzu-xp3/tests/fixtures/`：XP3 v1/v2、压缩、分片、乱序等格式样本。
+- `fixtures/title.pimg` / `fixtures/c01c.txt.scn`：PIMG 与 SCN 单元测试样本（已随仓库提交）。
+
+### 参考文档
+
+- [`ENGINE_STATUS.md`](./ENGINE_STATUS.md)：兼容性记录、实现状态与已知问题。
+- [`web/README.md`](./web/README.md)：播放器玩法、后端 API 与完整流程。
