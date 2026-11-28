@@ -11,6 +11,7 @@ members = [
     "crates/yuzu-wasm",
     "crates/yuzu-server",
     "crates/yuzu-kag",
+    "crates/yuzu-lilyco",
 ]
 
 [workspace.package]
