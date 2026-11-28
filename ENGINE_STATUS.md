@@ -13,7 +13,7 @@ yuzu-xp3(归档/压缩/加密/场景文本解码) | yuzu-pimg/tlg(纹理)
 yuzu-server(懒加载 / 反编译 / 解码 / /api/version 热更新)
 ```
 
-## 状态:56 tests / 21 suites 全绿,clippy 0 警告
+## 状态:57 tests / 21 suites 全绿,clippy 0 警告
 - ✅ 引擎:yuzu-kag(含存档/读取)、yuzu-scn、yuzu-xp3(25)、yuzu-pimg、yuzu-tlg、yuzu-engine、yuzu-server、yuzu-wasm
 - ✅ 资源:XP3 懒加载 / 反编译 / 解码 / 版本热更新(/api/version + 客户端比对)
 - ✅ 音频:voice.xp3(M4A)、bgm.xp3(opus)实际播放

@@ -31,6 +31,9 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Test workspace
+        run: cargo test --workspace --locked
+
       - name: Build workspace (release)
         run: cargo build --release --locked -p yuzu-cli -p yuzu-server
 

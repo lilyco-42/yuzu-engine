@@ -442,7 +442,10 @@ mod tests {
     #[test]
     fn decode_scenario_real_file() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../realgame/mizuha.stand");
-        let data = std::fs::read(&path).expect("读取 mizuha.stand");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("跳过真实样本测试: 读取 {} 失败", path.display());
+            return;
+        };
         let text = decode_scenario_impl(&data).expect("解码");
         assert!(text.contains("みづはa"), "应引用纹理集: {text:?}");
     }
@@ -450,7 +453,10 @@ mod tests {
     #[test]
     fn kag_engine_runs_real_scene() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../realgame/scn001.scn");
-        let data = std::fs::read(&path).expect("scn001");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("跳过真实样本测试: 读取 {} 失败", path.display());
+            return;
+        };
         let j = as_obj(&kag_run_scene_impl(&data, "*001_01com").expect("kag_run_scene"));
         let effects = j["effects"].as_array().expect("effects");
         let dlg = effects.iter().filter(|e| e["type"] == "dialogue").count();

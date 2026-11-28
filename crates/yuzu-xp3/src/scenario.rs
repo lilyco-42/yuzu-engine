@@ -70,7 +70,10 @@ mod tests {
     fn decodes_real_scenelist() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../realgame/scns/main/scenelist.csv");
-        let data = std::fs::read(&path).expect("读取 scenelist.csv");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("跳过真实样本测试: 读取 {} 失败", path.display());
+            return;
+        };
         let text = decode(&data).expect("应可解码");
         assert!(text.contains("回想モード一覧"), "应含真实标题: {text:?}");
         assert!(text.contains("thum_EV111"), "应含场景条目");
@@ -80,7 +83,10 @@ mod tests {
     fn decodes_real_stand() {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../realgame/mizuha.stand");
-        let data = std::fs::read(&path).expect("读取 mizuha.stand");
+        let Ok(data) = std::fs::read(&path) else {
+            eprintln!("跳过真实样本测试: 读取 {} 失败", path.display());
+            return;
+        };
         let text = decode(&data).expect("应可解码");
         assert!(text.contains("みづはa"), "应引用纹理集: {text:?}");
         assert!(text.contains("leveloffset"), "应含层级");
