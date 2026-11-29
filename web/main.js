@@ -178,7 +178,7 @@ function applyLang() {
 function log(...parts) {
   const el = $("log");
   const line = parts.join(" ");
-  el.textContent += line + "\n";
+  el.textContent = (el.textContent + line + "\n").slice(-65536);
   el.scrollTop = el.scrollHeight;
   console.log(line);
 }
@@ -198,7 +198,10 @@ function downloadBytes(name, bytes) {
 // ---------------- 数据源抽象 ----------------
 async function api(path) {
   const r = await fetch(path);
-  if (!r.ok) throw new Error(`${path} → HTTP ${r.status}`);
+  if (!r.ok) {
+    const detail = (await r.text()).slice(0, 240);
+    throw new Error(`${path} → HTTP ${r.status}: ${detail}`);
+  }
   return r;
 }
 const apiBytes = async (p) => new Uint8Array(await (await api(p)).arrayBuffer());
@@ -244,11 +247,14 @@ async function resolveInArchive(archive, path, mode) {
   const tryExact = async (p) => {
     try {
       return await apiBytes(`/api/archives/${enc(archive)}/${mode}?path=${enc(p)}`);
-    } catch { return null; }
+    } catch (err) {
+      if (!/HTTP (404|422):/.test(err.message)) log(`[资源请求] ${err.message}`);
+      return null;
+    }
   };
   // 1) 完整路径 / 纯文件名精确
   const name = path.split(/[\\/]/).pop();
-  for (const p of [path, name]) {
+  for (const p of new Set([path, name])) {
     const b = await tryExact(p);
     if (b) return b;
   }
@@ -374,6 +380,45 @@ function installAudioUnlock() {
 async function main() {
   await init();
   installAudioUnlock();
+  const describeLayout = () => {
+    const rect = $("stage").getBoundingClientRect();
+    log(`[视口] ${innerWidth}×${innerHeight} DPR=${devicePixelRatio} 舞台=${Math.round(rect.width)}×${Math.round(rect.height)}`);
+  };
+  describeLayout();
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(describeLayout, 300);
+  });
+  for (const id of ["background", "character"]) {
+    const img = $(id);
+    img.addEventListener("load", () => {
+      const r = img.getBoundingClientRect();
+      log(`[渲染] ${id} 原图=${img.naturalWidth}×${img.naturalHeight} 显示=${Math.round(r.width)}×${Math.round(r.height)} hidden=${img.hidden}`);
+    });
+    img.addEventListener("error", () => log(`[渲染失败] ${id}`));
+  }
+  let lastHealth = null;
+  let checkingHealth = false;
+  async function healthCheck() {
+    if (checkingHealth || document.hidden) return;
+    checkingHealth = true;
+    const started = performance.now();
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 3000);
+    let state;
+    try {
+      const response = await fetch("/api/version", {cache: "no-store", signal: ctrl.signal});
+      state = response.ok ? "正常" : "HTTP " + response.status;
+    } catch (err) { state = "连接失败 " + err.name; }
+    finally { clearTimeout(timeout); checkingHealth = false; }
+    if (state !== lastHealth) {
+      log(`[内核检测] ${state} · ${Math.round(performance.now()-started)}ms`);
+      lastHealth = state;
+    }
+  }
+  setInterval(healthCheck, 10000);
+  healthCheck();
   // 显式复位所有模态：浏览器恢复页/旧状态可能留下 open 的弹窗。
   for (const id of ["backlog-modal", "save-modal", "gallery-modal"]) {
     const el = $(id);
@@ -825,6 +870,9 @@ async function playScene(label) {
   kagIndex = 0;
   runId++;
   log(`▶ 引擎执行 ${label} (${kagEffects.length} 效果)`);
+  const counts = {};
+  for (const effect of kagEffects) counts[effect.type] = (counts[effect.type] || 0) + 1;
+  log(`[剧情检测] ${label} ${JSON.stringify(counts)}`);
   advanceEngine();
 }
 
@@ -837,9 +885,11 @@ function advanceEngine() {
     if (e.type === "dialogue") {
       if (autoMode || skipMode) { scheduleNext(); return; }
       $("hint").textContent = t("hintAdvance");
+      log(`[剧情暂停] ${currentSceneLabel} ${kagIndex}/${kagEffects.length} 台词长度=${(e.text || "").length}`);
       return;
     }
   }
+  log(`[剧情流结束] ${currentSceneLabel} ${kagIndex}/${kagEffects.length}`);
   // 场景结束 → 跟随场景跳转(跨文件导航)
   if (choosing) return; // 等待选择:不跟随 sel 场景自身的跳转
   if (currentSceneLabel) {
@@ -1292,6 +1342,7 @@ async function showBackground(asset) {
   }
   try {
     const bytes = await readImage({ kind: "backend", name: hit.archive }, hit.path);
+    log(`[背景读取] ${asset} → ${hit.archive}/${hit.path} · ${bytes.byteLength} bytes`);
     showBytes("bg", bytes);
   } catch (e) {
     log(`  ↳ 背景 ${asset} 读取失败: ${e?.message || e}`);
@@ -2254,18 +2305,31 @@ function showCgVariant(i) {
     if (token !== galleryLoadToken) return;
     img.classList.remove("loading");
     $("gallery-cap").textContent = galleryCapText;
+    requestAnimationFrame(() => {
+      if (token !== galleryLoadToken || $("gallery-viewer").hidden) return;
+      const rect = img.getBoundingClientRect();
+      log(`[CG] ${variant.name}: 原图 ${img.naturalWidth}×${img.naturalHeight}, 显示 ${Math.round(rect.width)}×${Math.round(rect.height)}`);
+      if (rect.width < 16 || rect.height < 16)
+        $("gallery-cap").textContent = `${galleryCapText} · 图像显示尺寸异常`;
+    });
   };
   img.onerror = () => {
     if (token !== galleryLoadToken) return;
     img.classList.remove("loading");
     $("gallery-cap").textContent = `${galleryCapText} · 加载失败`;
+    log(`[CG] ${variant.name} 加载失败: ${galleryCgUrl(variant)}`);
+    fetch(galleryCgUrl(variant), { cache: "no-store" }).then(async r => {
+      if (!r.ok) log(`[CG] HTTP ${r.status}: ${(await r.text()).slice(0,300)}`);
+      else log(`[CG] HTTP ${r.status}，图像类型 ${r.headers.get("content-type")}`);
+      if (r.body) await r.body.cancel();
+    }).catch(e => log(`[CG] 连接失败: ${e.message}`));
   };
   img.src = galleryCgUrl(variant);
   $("gallery-cap").textContent = `${galleryCapText} · ${t("loading_img")}`;
   $("gallery-prev").disabled = n <= 1;
   $("gallery-next").disabled = n <= 1;
   // 预加载下一张：后端 Moka 命中后，点「下一张」基本即时。
-  if (n > 1) {
+  if (n > 1 && !matchMedia("(pointer: coarse)").matches) {
     const next = new Image();
     next.src = galleryCgUrl(group.variants[(galleryState.variant + 1) % n]);
   }
