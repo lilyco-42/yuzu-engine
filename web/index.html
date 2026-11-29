@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="yuzu-web —— 柚子社剧本浏览器播放器(XP3 解包 → 剧本解析 → 播放)">
   <title>yuzu-web · 剧本播放器</title>
   <link rel="stylesheet" href="style.css">
@@ -67,7 +67,7 @@
     </section>
 
     <!-- 侧栏:场景 / 解包 / 日志 -->
-    <aside class="panel">
+    <details class="mobile-panel"><summary>场景 · 设置 · 开发者工具</summary><aside class="panel">
       <section class="card">
         <h2><span data-i18n="h_chapter">场景图</span> <span class="badge" data-i18n="badge_flow">原作流程</span></h2>
         <div class="row">
@@ -138,7 +138,7 @@
         <h2 data-i18n="h_log">引擎日志</h2>
         <pre class="log" id="log"></pre>
       </section>
-    </aside>
+    </aside></details>
   </main>
 
   <!-- 回看历史(对话记录) -->
