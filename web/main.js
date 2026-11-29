@@ -48,6 +48,8 @@ let autoMode = false, skipMode = false, autoTimer = null;
 let lastChara = null; // 跳过模式只记录最后立绘,停止跳过时补合成
 const backlog = [];       // [{ who, text, scene, file, effectIndex, ts }]
 let lastVoiceSrc = null;  // 最近语音(点击 🔊 重放)
+let lastPendingVoice = null; // 自动播放被拒时暂存,手势解锁后补播
+let audioUnlocked = false;   // 浏览器自动播放策略是否已通过用户手势解锁
 let currentBgmName = null;   // 当前播放 BGM 名称(读档恢复用)
 let currentScnBase = null;   // 当前剧本 base(不含 .scn / scn\ 前缀)
 let replaying = false;       // 回看点击回跳:重放期间不重复记入 backlog
@@ -336,8 +338,42 @@ function showUpdateBanner(msg) {
 }
 
 // ---------------- 启动 ----------------
+/// 浏览器自动播放策略：首次用户手势时静音播放所有 audio 来解锁，
+/// 之后异步加载完成的语音/BGM play() 才不会被拒（否则用户看到喇叭图标却没声音）。
+function installAudioUnlock() {
+  const unlock = () => {
+    if (!audioUnlocked) {
+      // 用独立 audio + 极短静音 data URI 解锁，绝不碰 voice/bgm，
+      // 否则解锁的异步 pause() 会把随后加载的真实语音一起暂停。
+      try {
+        const probe = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=");
+        probe.muted = true;
+        const p = probe.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {}
+      audioUnlocked = true;
+      // 真正在用户手势上下文里解冻已加载的音频元素（不调用 pause）
+      for (const id of ["voice", "bgm"]) {
+        const a = $(id);
+        if (a && a.paused && a.currentSrc) a.play().catch(() => {});
+      }
+      log("[音频] 用户手势已解锁播放");
+    }
+    // 补播手势前被拒的语音
+    if (lastPendingVoice) {
+      const a = $("voice");
+      const src = lastPendingVoice;
+      lastPendingVoice = null;
+      if (a) { a.src = src; a.volume = settings.voice; a.play().catch(() => {}); }
+    }
+  };
+  document.addEventListener("pointerdown", unlock, { once: false });
+  document.addEventListener("keydown", unlock, { once: false });
+}
+
 async function main() {
   await init();
+  installAudioUnlock();
   // 显式复位所有模态：浏览器恢复页/旧状态可能留下 open 的弹窗。
   for (const id of ["backlog-modal", "save-modal", "gallery-modal"]) {
     const el = $(id);
@@ -1561,7 +1597,14 @@ async function playVoice(ref) {
       audio.src = URL.createObjectURL(new Blob([bytes]));
       lastVoiceSrc = audio.src;
       audio.volume = settings.voice;
-      audio.play().catch(() => {});
+      const doPlay = audio.play();
+      if (doPlay && typeof doPlay.catch === "function") {
+        doPlay.catch(() => {
+          // 自动播放被拒:暂存,等下一次用户手势解锁后补播(否则有喇叭却没声音)
+          lastPendingVoice = audio.src;
+          log(`[语音] 等待手势解锁后补播: ${path}`);
+        });
+      }
       if (ind) ind.hidden = false;
       log(`[语音] ${path}`);
       return;
