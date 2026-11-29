@@ -53,21 +53,40 @@ let currentScnBase = null;   // 当前剧本 base(不含 .scn / scn\ 前缀)
 let replaying = false;       // 回看点击回跳:重放期间不重复记入 backlog
 let lastDialogueLen = 0;     // 最近一句台词长度(自动推进间隔随文本长度自适应)
 let saveModalMode = null;    // 当前存档弹窗模式(true=存档 / false=读档 / null=未打开),供切语言时重渲染
+let galleryState = {
+  mode: "cg", groups: null, movies: null, music: null,
+  cgError: false, moviesError: false, musicError: false,
+  group: 0, variant: 0, movie: 0, musicIndex: 0, page: 0, pageSize: 24, resumeBgm: false,
+};
+let galleryCapText = "", galleryLoadToken = 0;
+let galleryBgmFile = "BGM01"; // CG 鉴赏默认 BGM（原版 Extra 也有 SoundInGallery）
+let cgVariantIndex = null;    // 变体名(ev101aa) → {archive,storage,layer}，供剧情内 CG 背景解析
 
 // ---------------- 界面语言(zh / en) ----------------
 // 说明:游戏台词来自数据包(无法即时翻译),此处负责界面文案。{1}/{2} 为占位符。
 const I18N = {
   zh: {
     open: "打开 .xp3 文件", sub: "WASM 引擎 · 完全复刻", newgame: "开始游戏", chart: "场景图", extra: "Extra(后日谈)",
+    gallery: "CG 鉴赏", movies: "影片鉴赏", music: "音乐鉴赏",
     auto: "自动", skip: "跳过", backlog: "回看", save: "存档", load: "读档", title: "标题",
     loading: "加载演示数据…", hintAdvance: "点击舞台 / 空格 推进",
     h_chapter: "场景图", h_scene: "场景", h_settings: "设置", h_archive: "解包(XP3)", h_log: "引擎日志",
+    h_gallery: "鉴赏", badge_extra: "原作 Extra", gallery_hint: "CG 差分 / OP・ED 影片",
     play: "▶ 播放",
     badge_flow: "原作流程", badge_backend: "后端懒加载",
     set_lang: "语言", set_bgm: "BGM 音量", set_voice: "语音音量", set_speed: "自动间隔",
     speed_fast: "快", speed_normal: "普通", speed_slow: "慢",
     settings_persist: "设置自动保存到本地", reset: "重置设置为默认",
     placeholder: "— 选择归档 —", backlog_title: "对话历史", close: "关闭",
+    gallery_title: "CG 鉴赏", movies_title: "影片鉴赏", music_title: "音乐鉴赏",
+    gallery_cg: "CG", gallery_movies: "影片", gallery_music: "音乐", gallery_scene: "场景回想",
+    scene_title: "场景回想", scene: "场景回想", scene_empty: "场景回想列表加载失败，点击重试",
+    music_empty: "暂无音乐（需要 bgm.xp3 与 soundlist.csv）", scene_recall: "场景回想（台词/语音）",
+    bgm_toggle: "BGM",
+    prev: "上一张", next: "下一张", prev_page: "上一页", next_page: "下一页",
+    back_list: "返回列表", loading_img: "加载中…",
+    gallery_empty: "暂无鉴赏资源", gallery_loading: "加载 CG 索引…", gallery_retry: "加载失败，点击重试",
+    movie_empty: "暂无影片（请先提取 APK 内的 video）",
     hint_wait: "选择场景后可重播", hint_sel: "选择接下来的行动:", hint_choose: "点击选项继续",
     end_chapter: "—— 本章结束 ——", end_hint: "选择场景 / 归档继续",
     choose_lbl: "选择", scene_end: "—— 场景结束 ——", sel_none: "—— 选择分支数据未解出 ——",
@@ -85,15 +104,26 @@ const I18N = {
   },
   en: {
     open: "Open .xp3", sub: "WASM Engine · Full Remake", newgame: "Start", chart: "Chart", extra: "Extra",
+    gallery: "CG Gallery", movies: "Movie Gallery", music: "Music Gallery",
     auto: "Auto", skip: "Skip", backlog: "Log", save: "Save", load: "Load", title: "Title",
     loading: "Loading demo…", hintAdvance: "Click stage / Space to advance",
     h_chapter: "Chapters", h_scene: "Scenes", h_settings: "Settings", h_archive: "Archive (XP3)", h_log: "Engine Log",
+    h_gallery: "Gallery", badge_extra: "Original Extra", gallery_hint: "CG variants / OP・ED movies",
     play: "▶ Play",
     badge_flow: "Original Flow", badge_backend: "Lazy Backend",
     set_lang: "Language", set_bgm: "BGM Volume", set_voice: "Voice Volume", set_speed: "Auto Interval",
     speed_fast: "Fast", speed_normal: "Normal", speed_slow: "Slow",
     settings_persist: "Settings auto-saved locally", reset: "Reset to Defaults",
     placeholder: "— Select archive —", backlog_title: "Dialogue History", close: "Close",
+    gallery_title: "CG Gallery", movies_title: "Movie Gallery", music_title: "Music Gallery",
+    gallery_cg: "CG", gallery_movies: "Movies", gallery_music: "Music", gallery_scene: "Scene Recall",
+    scene_title: "Scene Recall", scene: "Scene Recall", scene_empty: "Failed to load scene list, click to retry",
+    music_empty: "No music (needs bgm.xp3 + soundlist.csv)", scene_recall: "Scene recall (voice)",
+    bgm_toggle: "BGM",
+    prev: "Prev", next: "Next", prev_page: "Prev page", next_page: "Next page",
+    back_list: "Back to list", loading_img: "Loading…",
+    gallery_empty: "No gallery assets", gallery_loading: "Loading CG index…", gallery_retry: "Load failed, click to retry",
+    movie_empty: "No movies (extract APK video first)",
     hint_wait: "Pick a scene to replay", hint_sel: "Choose your action:", hint_choose: "Click an option",
     end_chapter: "—— End of chapter ——", end_hint: "Pick a scene / archive to continue",
     choose_lbl: "Choice", scene_end: "—— End of scene ——", sel_none: "—— No branch data ——",
@@ -138,6 +168,7 @@ function applyLang() {
   updateSceneInfo();
   const cap = $("backlog-cap");
   if (cap && backlog.length) cap.textContent = t("cap_fmt", backlog.length);
+  if ($("gallery-modal") && !$("gallery-modal").hidden) updateGalleryChrome();
   if (!$("save-modal").hidden && saveModalMode != null) openSaveModal(saveModalMode);
 }
 
@@ -307,6 +338,11 @@ function showUpdateBanner(msg) {
 // ---------------- 启动 ----------------
 async function main() {
   await init();
+  // 显式复位所有模态：浏览器恢复页/旧状态可能留下 open 的弹窗。
+  for (const id of ["backlog-modal", "save-modal", "gallery-modal"]) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
   $("engine-version").textContent = version();
   log(`引擎 ${version()} 就绪`);
   // 兜底:任何未处理拒绝都打进日志面板(而非只出现在控制台)
@@ -371,6 +407,43 @@ async function main() {
     $("chapter-select").scrollIntoView({ behavior: "smooth" });
   });
   $("title-extra").addEventListener("click", () => log("[Extra] 后日谈章节需通关解锁(场景图可选)"));
+  $("title-gallery").addEventListener("click", () => openGallery("cg"));
+  $("title-movies").addEventListener("click", () => openGallery("movie"));
+  $("title-music").addEventListener("click", () => openGallery("music"));
+  $("panel-gallery").addEventListener("click", () => openGallery("cg"));
+  $("panel-movies").addEventListener("click", () => openGallery("movie"));
+  $("panel-music").addEventListener("click", () => openGallery("music"));
+  $("gallery-close").addEventListener("click", closeGallery);
+  $("gallery-tab-cg").addEventListener("click", () => switchGallery("cg"));
+  $("gallery-tab-movie").addEventListener("click", () => switchGallery("movie"));
+  $("gallery-tab-music").addEventListener("click", () => switchGallery("music"));
+  $("gallery-tab-scene").addEventListener("click", () => openSceneRecall());
+  $("title-scene").addEventListener("click", () => openSceneRecall());
+  $("panel-scene").addEventListener("click", () => openSceneRecall());
+  $("gallery-bgm").addEventListener("click", () => {
+    if (galleryState.mode !== "cg") return;
+    const audio = $("gallery-audio");
+    if (!audio.src || !audio.src.includes("/bgm.xp3/")) {
+      audio.src = `/api/archives/bgm.xp3/file?path=${encodeURIComponent(galleryBgmFile + ".opus")}`;
+      audio.volume = Math.min(1, Math.max(0, settings.bgm ?? 0.8));
+    }
+    audio.hidden = false;
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  });
+  $("gallery-prev").addEventListener("click", () => galleryStep(-1));
+  $("gallery-next").addEventListener("click", () => galleryStep(1));
+  $("gallery-back").addEventListener("click", backToList);
+  $("gallery-page-prev").addEventListener("click", () => { galleryState.page--; renderGalleryCg(); });
+  $("gallery-page-next").addEventListener("click", () => { galleryState.page++; renderGalleryCg(); });
+  $("gallery-image").addEventListener("click", () => galleryStep(1));
+  $("gallery-image").addEventListener("error", () => log("[CG] 图像加载失败"));
+  $("gallery-video").addEventListener("ended", () => {
+    if (galleryState.mode === "movie") galleryStep(1);
+  });
+  $("gallery-audio").addEventListener("ended", () => {
+    if (galleryState.mode === "music") galleryStep(1);
+  });
   $("title-screen").hidden = false;
 
   // 本地 .xp3:浏览器内解包
@@ -412,6 +485,20 @@ async function main() {
     manualAdvance();
   }, { passive: false });
   document.addEventListener("keydown", (e) => {
+    const gm = $("gallery-modal");
+    if (gm && !gm.hidden) {
+      if (e.code === "Escape") {
+        e.preventDefault();
+        closeGallery();
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        galleryStep(-1);
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        galleryStep(1);
+      }
+      return;
+    }
     if (["Space", "Enter", "ArrowRight", "ArrowDown"].includes(e.code)) {
       e.preventDefault();
       manualAdvance();
@@ -473,9 +560,13 @@ async function main() {
   });
   $("backlog-close").addEventListener("click", () => $("backlog-modal").hidden = true);
   $("save-close").addEventListener("click", () => $("save-modal").hidden = true);
-  for (const id of ["backlog-modal", "save-modal"]) {
-    $(id).addEventListener("click", (e) => { if (e.target === $(id)) $(id).hidden = true; });
-  }
+for (const id of ["backlog-modal", "save-modal", "gallery-modal"]) {
+      $(id).addEventListener("click", (e) => {
+        if (e.target !== $(id)) return;
+        if (id === "gallery-modal") closeGallery();
+        else $(id).hidden = true;
+      });
+    }
   // 🔊 重放最近语音(阻断冒泡到 .stage,避免重播语音时又推进一步)
   const voiceInd = $("voice-ind");
   if (voiceInd) {
@@ -635,7 +726,7 @@ async function loadScn(bytes, autoStart = true) {
   log(`剧本 ${scnName}:${scenes.length} 个场景`);
   rememberLastPlayed();
   // 流式加载:后台预取本剧本引用到的背景/立绘/BGM,转场零等待
-  prefetchSceneAssets(scenes);
+  schedulePrefetch(scenes);
   // 从场景 0(游戏入口)开始,stub 场景自动经跳转流入首个台词场景
   if (autoStart) playScene(scenes[0]?.label || sel.value);
 }
@@ -886,6 +977,7 @@ function decodeKiriText(bytes) {
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xfe) {
     return decode_scenario(bytes);
   }
+  // patch 层部分脚本(如 replay.ks)是普通 UTF-16LE(BOM ff fe),不是 KiriKiri 压缩编码
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
     return new TextDecoder("utf-16le").decode(bytes);
   }
@@ -1026,7 +1118,7 @@ async function showChoices(selScene) {
 // 剧本资源命令(`cg_` 背景/立绘,`bgm_` BGM)按名称懒加载对应资产:
 //   `cg_神社_神社内（刀）A` → bgimage1080 的 `神社_神社内（刀）A.png`
 //   `cg_芦花.stand`        → fgimage1080 的 `芦花a_*.tlg`(整身立绘,取最大变体)
-const IMAGE_ARCHIVES = ["bgimage1080.xp3", "fgimage1080.xp3", "patch_data1080.xp3"];
+const IMAGE_ARCHIVES = ["bgimage1080.xp3", "fgimage1080.xp3", "evimage1080.xp3", "patch_data1080.xp3"];
 const assetIndex = new Map(); // 名称(去扩展名,小写) → { archive, path, size }
 let assetIndexReady = false;
 
@@ -1137,6 +1229,25 @@ async function handleCommand(value) {
 }
 
 async function showBackground(asset) {
+  // 事件 CG 的图片名是 PIMG 内的差分名（ev101aa），不能走普通背景查找；
+  // CG 索引存在时直接按 archive/storage/layer 渲染。
+  let variant = cgVariantIndex?.get(asset.toLowerCase());
+  if (!variant && /^(ev|sd)\d{3}/i.test(asset)) {
+    await ensureCgVariantIndex();
+    variant = cgVariantIndex?.get(asset.toLowerCase());
+  }
+  if (variant) {
+    try {
+      const resp = await fetch(galleryCgUrl(variant));
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const bytes = await resp.arrayBuffer();
+      log(`[图片] ${asset} → 背景(CG 差分)`);
+      showBytes("bg", bytes);
+      return;
+    } catch (e) {
+      log(`  ↳ CG ${asset} 读取失败: ${e?.message || e}`);
+    }
+  }
   const hit = await lookupAsset(asset);
   if (!hit) {
     log(`  ↳ 未找到背景 ${asset}`);
@@ -1345,6 +1456,16 @@ async function compositeStand(char, faceIndex, dressName, scale = 1) {
 
 // ---------------- 流式预取 ----------------
 /// 剧本编译后后台预取:cg_ 背景/立绘 + bgm_ → 灌入缓存,转场即时显示。
+/// 首屏让位：预取 74 个资源不抢标题屏/首次点击的网络与主线程。
+function schedulePrefetch(scenes) {
+  const run = () => prefetchSceneAssets(scenes);
+  if (window.requestIdleCallback) {
+    window.requestIdleCallback(run, { timeout: 4000 });
+  } else {
+    setTimeout(run, 1200);
+  }
+}
+
 async function prefetchSceneAssets(scn) {
   if (currentSource?.kind !== "backend") return;
   try {
@@ -1630,6 +1751,579 @@ async function replayToDialogue(file, label, effectIndex) {
   }
 }
 
+// ---------------- CG / 影片鉴赏 ----------------
+function galleryThumbUrl(path) {
+  return `/api/archives/data.xp3/img?path=${encodeURIComponent(path)}`;
+}
+
+function galleryCgUrl(variant) {
+  const archive = variant.archive || "evimage1080.xp3";
+  const base = `/api/archives/${encodeURIComponent(archive)}/img?path=${encodeURIComponent(variant.storage)}`;
+  return variant.layer ? `${base}&layer=${encodeURIComponent(variant.layer)}` : base;
+}
+
+function updateGalleryChrome() {
+  const key = galleryState.mode === "cg" ? "gallery_title"
+    : galleryState.mode === "movie" ? "movies_title"
+    : galleryState.mode === "scene" ? "scene_title" : "music_title";
+  $("gallery-title").textContent = t(key);
+  $("gallery-tab-cg").classList.toggle("active", galleryState.mode === "cg");
+  $("gallery-tab-movie").classList.toggle("active", galleryState.mode === "movie");
+  $("gallery-tab-music").classList.toggle("active", galleryState.mode === "music");
+  $("gallery-tab-scene").classList.toggle("active", galleryState.mode === "scene");
+  // 原版 CG 鉴赏只有图片/差分/BGM（SoundInGallery），没有「跳场景」按钮；
+  // 场景回想是独立模式（scenemode），入口在 Extra 菜单。
+  $("gallery-bgm").hidden = galleryState.mode !== "cg";
+}
+
+async function openGallery(mode) {
+  galleryState.mode = mode || "cg";
+  galleryState.page = 0;
+  $("gallery-pager").hidden = true;
+  stopAuto();
+  if (!$("bgm").paused) {
+    $("bgm").pause();
+    galleryState.resumeBgm = true;
+  }
+  $("backlog-modal").hidden = true;
+  $("save-modal").hidden = true;
+  $("gallery-modal").hidden = false;
+  $("gallery-viewer").hidden = true;
+  $("gallery-grid").hidden = false;
+  $("gallery-image").hidden = true;
+  $("gallery-video").hidden = true;
+  $("gallery-video").pause();
+  $("gallery-video").removeAttribute("src");
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  $("gallery-audio").removeAttribute("src");
+  updateGalleryChrome();
+  if (galleryState.mode === "cg") await loadGalleryCg();
+  else if (galleryState.mode === "movie") await loadGalleryMovies();
+  else await loadGalleryMusic();
+}
+
+function buildCgVariantIndex(groups) {
+  if (!Array.isArray(groups) || !groups.length) return;
+  cgVariantIndex = new Map();
+  for (const group of groups) {
+    for (const variant of group.variants || []) {
+      if (variant?.name) cgVariantIndex.set(variant.name.toLowerCase(), variant);
+    }
+  }
+}
+
+async function ensureCgVariantIndex() {
+  if (cgVariantIndex) return;
+  if (galleryState.groups?.length) {
+    buildCgVariantIndex(galleryState.groups);
+    return;
+  }
+  try {
+    const d = await apiJson("/api/cg");
+    if (Array.isArray(d.groups) && d.groups.length) {
+      galleryState.groups = d.groups;
+      galleryState.cgError = false;
+      buildCgVariantIndex(d.groups);
+    }
+  } catch { /* 索引不可用时退回普通背景查找 */ }
+}
+
+async function loadGalleryCg() {
+  if (!galleryState.groups || galleryState.groups.length === 0) {
+    galleryState.cgError = false;
+    $("gallery-grid").textContent = t("gallery_loading");
+    try {
+      const d = await apiJson("/api/cg");
+      if (Array.isArray(d.groups) && d.groups.length) {
+        galleryState.groups = d.groups;
+        buildCgVariantIndex(d.groups);
+      } else {
+        galleryState.groups = null;
+        galleryState.cgError = true;
+      }
+    } catch (e) {
+      galleryState.groups = null;
+      galleryState.cgError = true;
+      log(`[CG] 索引加载失败: ${e.message}`);
+    }
+  } else if (!cgVariantIndex) {
+    buildCgVariantIndex(galleryState.groups);
+  }
+  renderGalleryCg();
+}
+
+async function loadGalleryMovies() {
+  if (!galleryState.movies || galleryState.movies.length === 0) {
+    galleryState.moviesError = false;
+    $("gallery-grid").textContent = t("gallery_loading");
+    try {
+      const d = await apiJson("/api/media");
+      if (Array.isArray(d.files) && d.files.length) {
+        galleryState.movies = d.files;
+      } else {
+        galleryState.movies = null;
+        galleryState.moviesError = true;
+      }
+    } catch (e) {
+      galleryState.movies = null;
+      galleryState.moviesError = true;
+      log(`[影片] 加载失败: ${e.message}`);
+    }
+  }
+  renderGalleryMovies();
+}
+
+async function loadGalleryMusic() {
+  if (!galleryState.music || galleryState.music.length === 0) {
+    galleryState.musicError = false;
+    $("gallery-grid").textContent = t("gallery_loading");
+    try {
+      if (currentSource?.kind !== "backend") {
+        galleryState.music = null;
+        galleryState.musicError = true;
+      } else {
+        const bytes = await readEntry(currentSource, "main\\soundlist.csv");
+        const text = decodeKiriText(bytes);
+        const tracks = [];
+        for (const line of text.split(/\r?\n/)) {
+          const row = line.trim();
+          if (!row || row.startsWith("#")) continue;
+          const comma = row.indexOf(",");
+          if (comma <= 0) continue;
+          const file = row.slice(0, comma).trim();
+          const title = row.slice(comma + 1).trim();
+          if (file && title) tracks.push({ file, title });
+        }
+        if (tracks.length) {
+          galleryState.music = tracks;
+        } else {
+          galleryState.music = null;
+          galleryState.musicError = true;
+        }
+      }
+    } catch (e) {
+      galleryState.music = null;
+      galleryState.musicError = true;
+      log(`[音乐] 列表加载失败: ${e.message}`);
+    }
+  }
+  renderGalleryMusic();
+}
+
+function renderGalleryMusic() {
+  const grid = $("gallery-grid");
+  grid.textContent = "";
+  grid.hidden = false;
+  $("gallery-pager").hidden = true;
+  $("gallery-viewer").hidden = true;
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  const tracks = galleryState.music || [];
+  if (!tracks.length) {
+    grid.textContent = "";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = galleryState.musicError ? t("gallery_retry") : t("music_empty");
+    retry.addEventListener("click", () => {
+      galleryState.music = null;
+      galleryState.musicError = false;
+      loadGalleryMusic();
+    });
+    grid.append(retry);
+    return;
+  }
+  tracks.forEach((track, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gallery-thumb music-thumb";
+    btn.title = `${track.title} · ${track.file}`;
+    const icon = document.createElement("span");
+    icon.className = "music-icon";
+    icon.textContent = "♪";
+    const title = document.createElement("span");
+    title.textContent = track.title;
+    const file = document.createElement("span");
+    file.textContent = track.file;
+    btn.append(icon, title, file);
+    btn.addEventListener("click", () => openMusic(i));
+    grid.append(btn);
+  });
+}
+
+function openMusic(i) {
+  const tracks = galleryState.music || [];
+  if (!tracks.length) return;
+  galleryState.musicIndex = ((i % tracks.length) + tracks.length) % tracks.length;
+  const track = tracks[galleryState.musicIndex];
+  const file = track.file.toLowerCase().endsWith(".opus") ? track.file : `${track.file}.opus`;
+  $("gallery-grid").hidden = true;
+  $("gallery-pager").hidden = true;
+  $("gallery-viewer").hidden = false;
+  $("gallery-image").hidden = true;
+  $("gallery-video").hidden = true;
+  $("gallery-video").pause();
+  const audio = $("gallery-audio");
+  audio.hidden = false;
+  audio.src = `/api/archives/bgm.xp3/file?path=${encodeURIComponent(file)}`;
+  audio.volume = Math.min(1, Math.max(0, settings.bgm ?? 0.8));
+  audio.play().catch(() => {});
+  $("gallery-cap").textContent = `${track.title} · ${track.file} · ${galleryState.musicIndex + 1}/${tracks.length}`;
+  $("gallery-prev").disabled = tracks.length <= 1;
+  $("gallery-next").disabled = tracks.length <= 1;
+}
+
+// 场景回想（scenemode）：数据源是原版 main\scenelist.csv（回想モード一覧），
+// 每行 `thum_XXX,,replay*<scene>,@<label>`；replay.ks 把 replay*<scene> 映射到
+// 「シーン回想開始 storage=*.ks target=*label」。选中后跨文件加载对应剧本并
+// 从指定场景播放（台词/语音/BGM 随场景恢复），与 CG 鉴赏完全独立。
+const SCENE_RECALL_LIST = []; // [{ thumb, storage, target, scnBase, scnLabel }]
+
+function parseSceneRecallList(text, replayKsText) {
+  SCENE_RECALL_LIST.length = 0;
+  // replay.ks: `*chapterH1yos|` → 次行 [シーン回想開始 storage="...ks" target=*...]
+  const replayMap = {};
+  let curLabel = null;
+  for (const line of (replayKsText || "").split(/\r?\n/)) {
+    const m = line.match(/^\*([A-Za-z0-9_]+)\|/);
+    if (m) { curLabel = m[1]; replayMap[curLabel] = replayMap[curLabel] || []; continue; }
+    const st = line.match(/シーン回想開始 storage="([^"]+)" target=\*([A-Za-z0-9_]+)/);
+    if (st && curLabel) replayMap[curLabel].push({ storage: st[1], target: st[2] });
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const row = line.trim();
+    if (!row || row.startsWith("#")) continue;
+    const parts = row.split(",");
+    if (parts.length < 4) continue;
+    const [thumb, , jump, label] = parts;
+    if (!thumb.startsWith("thum_")) continue;
+    // jump 形如 replay*chapterH1yos / replay*opmovie
+    const jm = jump.match(/^replay\*([A-Za-z0-9_]+)$/);
+    if (!jm) continue;
+    const entry = (replayMap[jm[1]] || [])[0];
+    if (!entry) continue;
+    SCENE_RECALL_LIST.push({
+      thumb: thumb.replace("thum_", ""),
+      scnBase: entry.storage.replace(/\.ks$/i, ""),
+      scnLabel: entry.target,
+    });
+  }
+}
+
+async function ensureSceneRecallList() {
+  if (SCENE_RECALL_LIST.length) return SCENE_RECALL_LIST;
+  if (currentSource?.kind !== "backend") return [];
+  // 不走 readEntry/模糊匹配：scenelist.csv 与 replay.ks 的文件名会与 patch 层
+  // 的 scenelist.scn / replay.ks 碰撞导致取错文件（PSB/错编码），必须精确路径。
+  const [listBytes, replayBytes] = await Promise.all([
+    apiBytes(`/api/archives/${encodeURIComponent("data.xp3")}/file?path=${encodeURIComponent("main\\scenelist.csv")}`),
+    apiBytes(`/api/archives/${encodeURIComponent("data.xp3")}/file?path=${encodeURIComponent("scenario\\replay.ks")}`),
+  ]);
+  try {
+    parseSceneRecallList(decodeKiriText(listBytes), decodeKiriText(replayBytes));
+  } catch (e) {
+    log(`[场景回想] scenelist 解码/解析失败: ${e?.message || e}`);
+    throw e;
+  }
+  if (!SCENE_RECALL_LIST.length) {
+    log(`[场景回想] scenelist 解析结果为空（${listBytes.byteLength}B / replay ${replayBytes.byteLength}B）`);
+  }
+  return SCENE_RECALL_LIST;
+}
+
+async function openSceneRecall() {
+  stopAuto();
+  if (!$("bgm").paused) {
+    $("bgm").pause();
+    galleryState.resumeBgm = true;
+  }
+  $("backlog-modal").hidden = true;
+  $("save-modal").hidden = true;
+  $("gallery-modal").hidden = false;
+  $("gallery-viewer").hidden = true;
+  $("gallery-grid").hidden = false;
+  $("gallery-video").pause();
+  $("gallery-video").removeAttribute("src");
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  galleryState.mode = "scene";
+  galleryState.page = 0;
+  updateGalleryChrome();
+  try {
+    const list = await ensureSceneRecallList();
+    renderSceneRecall(list);
+  } catch (e) {
+    log(`[场景回想] scenelist 加载失败: ${e.message}`);
+    renderSceneRecall([]);
+  }
+}
+
+function renderSceneRecall(list) {
+  const grid = $("gallery-grid");
+  grid.textContent = "";
+  if (!list.length) {
+    grid.textContent = t("scene_empty");
+    return;
+  }
+  list.forEach((item, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gallery-thumb";
+    btn.title = `${item.scnBase} ${item.scnLabel}`;
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = item.thumb;
+    img.src = galleryThumbUrl(`thum\\thum_${item.thumb}.jpg`);
+    img.onerror = () => { img.style.display = "none"; };
+    const cap = document.createElement("span");
+    cap.textContent = `${item.thumb} → ${item.scnLabel.replace(/^\*/, "")}`;
+    btn.append(img, cap);
+    btn.addEventListener("click", () => playSceneRecall(item));
+    grid.append(btn);
+  });
+}
+
+async function playSceneRecall(item) {
+  closeGallery();
+  if (!$("title-screen").hidden) $("title-screen").hidden = true;
+  log(`[场景回想] ${item.thumb} → ${item.scnBase} ${item.scnLabel}`);
+  try {
+    const loaded = await loadSceneFile(item.scnBase);
+    const list = loaded || scenes;
+    const norm = (x) => (x || "").replace(/^\*/, "");
+    const target = list.find((s) => norm(s.label) === norm(item.scnLabel))
+      || list.find((s) => s.label === item.scnLabel)
+      || list.find((s) => s.steps.some((st) => st.type === "dialogue"));
+    if (!target) {
+      log(`[场景回想] ${item.scnBase} 未找到场景 ${item.scnLabel}`);
+      return;
+    }
+    playScene(target.label);
+  } catch (e) {
+    log(`[场景回想] 场景加载失败: ${e.message}`);
+  }
+}
+
+function renderGalleryCg() {
+  const grid = $("gallery-grid");
+  grid.textContent = "";
+  grid.hidden = false;
+  $("gallery-viewer").hidden = true;
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  const groups = galleryState.groups || [];
+  if (!groups.length) {
+    grid.textContent = "";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = galleryState.cgError ? t("gallery_retry") : t("gallery_empty");
+    retry.addEventListener("click", () => {
+      galleryState.groups = null;
+      galleryState.cgError = false;
+      loadGalleryCg();
+    });
+    grid.append(retry);
+    updateGalleryPager(0, 1);
+    return;
+  }
+  const size = galleryState.pageSize;
+  const pages = Math.max(1, Math.ceil(groups.length / size));
+  galleryState.page = Math.min(Math.max(0, galleryState.page), pages - 1);
+  const start = galleryState.page * size;
+  groups.slice(start, start + size).forEach((group, j) => {
+    const i = start + j;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gallery-thumb";
+    btn.title = `${group.id} · ${group.variants.length}`;
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = group.id;
+    img.src = galleryThumbUrl(group.thumb);
+    img.onerror = () => { img.style.display = "none"; };
+    const cap = document.createElement("span");
+    cap.textContent = group.id;
+    btn.append(img, cap);
+    btn.addEventListener("click", () => openCgGroup(i));
+    grid.append(btn);
+  });
+  updateGalleryPager(groups.length, pages);
+}
+
+function updateGalleryPager(total, pages = 1) {
+  const pager = $("gallery-pager");
+  if (!pager) return;
+  const show = galleryState.mode === "cg" && !$("gallery-grid").hidden && pages > 1;
+  pager.hidden = !show;
+  if (!show) return;
+  $("gallery-page-info").textContent = `${galleryState.page + 1}/${pages} · ${total}`;
+  $("gallery-page-prev").disabled = galleryState.page <= 0;
+  $("gallery-page-next").disabled = galleryState.page >= pages - 1;
+}
+
+function backToList() {
+  $("gallery-viewer").hidden = true;
+  $("gallery-grid").hidden = false;
+  $("gallery-video").pause();
+  $("gallery-audio").pause();
+  if (galleryState.mode === "cg") {
+    if (galleryState.groups) renderGalleryCg();
+    else loadGalleryCg();
+  } else if (galleryState.mode === "movie") {
+    renderGalleryMovies();
+  } else {
+    renderGalleryMusic();
+  }
+}
+
+function openCgGroup(i) {
+  const group = (galleryState.groups || [])[i];
+  if (!group || !group.variants.length) return;
+  galleryState.group = i;
+  galleryState.variant = 0;
+  $("gallery-grid").hidden = true;
+  $("gallery-pager").hidden = true;
+  $("gallery-viewer").hidden = false;
+  $("gallery-video").hidden = true;
+  $("gallery-video").pause();
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  $("gallery-image").hidden = false;
+  showCgVariant(0);
+}
+
+function showCgVariant(i) {
+  const group = galleryState.groups?.[galleryState.group];
+  if (!group || !group.variants.length) return;
+  const n = group.variants.length;
+  galleryState.variant = ((i % n) + n) % n;
+  const variant = group.variants[galleryState.variant];
+  const img = $("gallery-image");
+  const token = ++galleryLoadToken;
+  galleryCapText = `${group.id} · ${galleryState.variant + 1}/${n} · ${variant.name}`;
+  img.classList.add("loading");
+  img.onload = () => {
+    if (token !== galleryLoadToken) return;
+    img.classList.remove("loading");
+    $("gallery-cap").textContent = galleryCapText;
+  };
+  img.onerror = () => {
+    if (token !== galleryLoadToken) return;
+    img.classList.remove("loading");
+    $("gallery-cap").textContent = `${galleryCapText} · 加载失败`;
+  };
+  img.src = galleryCgUrl(variant);
+  $("gallery-cap").textContent = `${galleryCapText} · ${t("loading_img")}`;
+  $("gallery-prev").disabled = n <= 1;
+  $("gallery-next").disabled = n <= 1;
+  // 预加载下一张：后端 Moka 命中后，点「下一张」基本即时。
+  if (n > 1) {
+    const next = new Image();
+    next.src = galleryCgUrl(group.variants[(galleryState.variant + 1) % n]);
+  }
+}
+
+function renderGalleryMovies() {
+  const grid = $("gallery-grid");
+  grid.textContent = "";
+  grid.hidden = false;
+  $("gallery-pager").hidden = true;
+  $("gallery-viewer").hidden = true;
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  const files = galleryState.movies || [];
+  if (!files.length) {
+    grid.textContent = "";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = galleryState.moviesError ? t("gallery_retry") : t("movie_empty");
+    retry.addEventListener("click", () => {
+      galleryState.movies = null;
+      galleryState.moviesError = false;
+      loadGalleryMovies();
+    });
+    grid.append(retry);
+    return;
+  }
+  files.forEach((name, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gallery-thumb movie-thumb";
+    const icon = document.createElement("span");
+    icon.className = "movie-icon";
+    icon.textContent = "🎬";
+    const cap = document.createElement("span");
+    cap.textContent = name.replace(/\.mp4$/i, "");
+    btn.append(icon, cap);
+    btn.addEventListener("click", () => openMovie(i));
+    grid.append(btn);
+  });
+}
+
+function openMovie(i) {
+  const files = galleryState.movies || [];
+  if (!files.length) return;
+  galleryState.movie = ((i % files.length) + files.length) % files.length;
+  const name = files[galleryState.movie];
+  $("gallery-grid").hidden = true;
+  $("gallery-pager").hidden = true;
+  $("gallery-viewer").hidden = false;
+  $("gallery-image").hidden = true;
+  $("gallery-audio").hidden = true;
+  $("gallery-audio").pause();
+  const video = $("gallery-video");
+  video.hidden = false;
+  video.src = `/media/${encodeURIComponent(name)}`;
+  video.play().catch(() => {});
+  $("gallery-cap").textContent = `${name} · ${galleryState.movie + 1}/${files.length}`;
+  $("gallery-prev").disabled = files.length <= 1;
+  $("gallery-next").disabled = files.length <= 1;
+}
+
+function galleryStep(delta) {
+  if ($("gallery-viewer").hidden) return;
+  if (galleryState.mode === "cg") showCgVariant(galleryState.variant + delta);
+  else if (galleryState.mode === "movie") openMovie(galleryState.movie + delta);
+  else openMusic(galleryState.musicIndex + delta);
+}
+
+function switchGallery(mode) {
+  if (mode === "scene") { openSceneRecall(); return; }
+  galleryState.mode = mode;
+  galleryState.page = 0;
+  $("gallery-video").pause();
+  $("gallery-video").removeAttribute("src");
+  $("gallery-audio").pause();
+  $("gallery-audio").removeAttribute("src");
+  $("gallery-viewer").hidden = true;
+  $("gallery-grid").hidden = false;
+  $("gallery-pager").hidden = true;
+  updateGalleryChrome();
+  if (mode === "cg") loadGalleryCg();
+  else if (mode === "movie") loadGalleryMovies();
+  else loadGalleryMusic();
+}
+
+function closeGallery() {
+  $("gallery-modal").hidden = true;
+  const video = $("gallery-video");
+  video.pause();
+  video.removeAttribute("src");
+  const audio = $("gallery-audio");
+  audio.pause();
+  audio.removeAttribute("src");
+  $("gallery-image").removeAttribute("src");
+  if (galleryState.resumeBgm) {
+    galleryState.resumeBgm = false;
+    $("bgm").play().catch(() => {});
+  }
+}
+
 // ---------------- 存档 / 读档 ----------------
 function openSaveModal(isSave) {
   saveModalMode = isSave; // 记录当前模式,供切语言时按同模式重渲染
@@ -1708,4 +2402,21 @@ async function loadSlot(i) {
   }
 }
 
-main();
+function prefetchCgIndex() {
+  if (galleryState.groups && galleryState.groups.length) return;
+  fetch("/api/cg")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (d && Array.isArray(d.groups) && d.groups.length) {
+        galleryState.groups = d.groups;
+        galleryState.cgError = false;
+        buildCgVariantIndex(d.groups);
+      }
+    })
+    .catch(() => {});
+}
+
+// 等首屏/监听器注册完再预构建索引，避免冷启动时和后端初始化抢 CPU。
+main()
+  .then(() => setTimeout(prefetchCgIndex, 1200))
+  .catch((e) => console.error("[启动失败]", e));

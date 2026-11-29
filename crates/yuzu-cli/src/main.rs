@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use std::fs;
 use std::path::{Path, PathBuf};
-use yuzu_pimg::{parse as parse_pimg, render_png};
+use yuzu_pimg::{parse as parse_pimg, render_named_png, render_png};
 use yuzu_psb::PsbFile;
 use yuzu_scn::{Content, Line, Scn};
 use yuzu_tlg::{decode as decode_tlg, image::ImageFormat, is_tlg};
@@ -119,6 +119,9 @@ enum PimgAction {
         file: String,
         #[arg(short, long)]
         output: String,
+        /// 只渲染指定图层名（CG 差分，如 ev101aa）
+        #[arg(long)]
+        layer: Option<String>,
     },
 }
 
@@ -161,7 +164,7 @@ fn main() -> Result<()> {
         },
         Cmd::Pimg { action } => match action {
             PimgAction::Info { file } => cmd_pimg_info(&file),
-            PimgAction::Render { file, output } => cmd_pimg_render(&file, &output),
+            PimgAction::Render { file, output, layer } => cmd_pimg_render(&file, &output, layer.as_deref()),
         },
         Cmd::Tlg { input, output } => cmd_tlg_decode(&input, &output),
         Cmd::Scenario { file } => cmd_scenario_decode(&file),
@@ -317,22 +320,35 @@ fn cmd_pimg_info(file: &str) -> Result<()> {
     );
     for l in &pimg.layers {
         println!(
-            "  layer id={} pos=({},{}) size={}x{} visible={} opacity={:.0}%",
+            "  layer id={} name={:?} pos=({},{}) size={}x{} visible={} opacity={:.0}%",
             l.id,
+            l.name,
             l.x,
             l.y,
             l.width,
             l.height,
             l.visible,
-            l.opacity * 100.0
+l.opacity * 100.0
         );
     }
+    println!(
+        "  textures ids={:?}",
+        pimg.textures
+            .iter()
+            .map(|(id, _)| *id)
+            .take(12)
+            .collect::<Vec<_>>()
+    );
     Ok(())
 }
 
-fn cmd_pimg_render(file: &str, out: &str) -> Result<()> {
+fn cmd_pimg_render(file: &str, out: &str, layer: Option<&str>) -> Result<()> {
     let data = fs::read(file).with_context(|| format!("读取失败: {file}"))?;
-    let png = render_png(&data).map_err(|e| anyhow::anyhow!("渲染失败: {e}"))?;
+    let png = match layer {
+        Some(name) => render_named_png(&data, name),
+        None => render_png(&data),
+    }
+    .map_err(|e| anyhow::anyhow!("渲染失败: {e}"))?;
     fs::write(out, &png).with_context(|| format!("写入失败: {out}"))?;
     println!("✓ 已渲染 {file} → {out} ({} bytes)", png.len());
     Ok(())

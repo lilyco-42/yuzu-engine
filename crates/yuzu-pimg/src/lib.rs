@@ -16,13 +16,17 @@
 //! ```
 //! 每个 layer 通过 `layer_id` 关联同名的资源贴图。
 
+use std::collections::HashMap;
+
 use image::{Rgba, RgbaImage};
 use yuzu_psb::{PsbFile, ResourceRef};
 use yuzu_tlg::{self, is_tlg};
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Layer {
     pub id: i64,
+    /// PSB 图层名（CG 差分名，如 `ev101aa`；为空时退回 id/顺序）。
+    pub name: String,
     pub x: i32,
     pub y: i32,
     pub width: i32,
@@ -37,6 +41,11 @@ impl Layer {
             |k: &str, d: i64| -> i64 { v.get(k).and_then(serde_json::Value::as_i64).unwrap_or(d) };
         Layer {
             id: n("layer_id", i as i64),
+            name: v
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             x: n("left", 0) as i32,
             y: n("top", 0) as i32,
             width: n("width", 0) as i32,
@@ -221,19 +230,42 @@ pub fn compose(pimg: &Pimg) -> Result<RgbaImage, Error> {
     let h = pimg.height;
     let mut canvas = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
 
-    // 预解码:layer_id -> image
-    let mut decoded: Vec<(i64, RgbaImage)> = Vec::new();
-    for (id, bytes) in &pimg.textures {
-        if let Ok(img) = decode_texture(bytes) {
-            decoded.push((*id, img));
-        }
-    }
+    // PSB 的 layers 数组可能是逆序（事件 CG 是 65..2）；按 layer_id 升序绘制，
+    // 否则全尺寸基础层 Aa 最后绘制会盖住所有差分。
+    let mut ordered: Vec<(usize, &Layer)> = pimg
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, layer)| layer.visible)
+        .collect();
+    ordered.sort_by_key(|(_, layer)| layer.id);
 
-    for layer in &pimg.layers {
-        if !layer.visible {
-            continue;
+    // 按需解码：CG 鉴赏一次只显示基础层 + 当前差分（2 层），旧实现每次
+    // 预解码全部 18/64 层，切「下一张」要解码整包，体感很慢。
+    let mut decoded: HashMap<i64, RgbaImage> = HashMap::new();
+    for (idx, layer) in ordered {
+        // 立绘 PIMG 的 layer_id 与纹理 id 通常一致；事件 CG PIMG 的 layer_id
+        // 从 2 开始而纹理从 0 开始（如 ev101a: layer 2..19 / tex 0..17），
+        // 因此按 id、id-2、图层顺序三级回退。
+        let mut texture = pimg
+            .textures
+            .iter()
+            .find(|(id, _)| *id == layer.id)
+            .or_else(|| pimg.textures.iter().find(|(id, _)| *id == layer.id - 2));
+        if texture.is_none() {
+            texture = pimg.textures.get(idx);
         }
-        if let Some((_, img)) = decoded.iter().find(|(id, _)| *id == layer.id) {
+        let Some((tex_id, bytes)) = texture else {
+            continue;
+        };
+        if !decoded.contains_key(tex_id) {
+            if let Ok(img) = decode_texture(bytes) {
+                decoded.insert(*tex_id, img);
+            } else {
+                continue;
+            }
+        }
+        if let Some(img) = decoded.get(tex_id) {
             blend_over(
                 canvas.as_mut(),
                 img.as_raw(),
@@ -260,6 +292,85 @@ pub fn render(data: &[u8]) -> Result<(Pimg, RgbaImage), Error> {
 /// 渲染并编码为 PNG 字节。
 pub fn render_png(data: &[u8]) -> Result<Vec<u8>, Error> {
     let (_, img) = render(data)?;
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
+    Ok(out)
+}
+
+/// 只渲染指定名字的图层（CG 鉴赏的差分/变体）。
+///
+/// PIMG 把同一 CG 的多个差分存成多个 layer，`cglist.csv` 里的
+/// `ev101aa` 等就是 layer.name；游戏内 CG 鉴赏按名字切换。
+pub fn render_named_png(data: &[u8], name: &str) -> Result<Vec<u8>, Error> {
+    let mut pimg = parse(data)?;
+    let mut found = false;
+    for layer in &mut pimg.layers {
+        let hit = layer.name == name;
+        if hit {
+            found = true;
+        }
+        layer.visible = hit;
+    }
+    if !found {
+        return Err(Error::Invalid(format!("图层不存在: {name}")));
+    }
+    let img = compose(&pimg)?;
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
+    Ok(out)
+}
+
+/// 按变体后缀渲染（CG 鉴赏用）：`aa` → 基础层 `Aa` + 差分 `Aa`；
+/// `ab` → 基础层 `Aa` + 差分 `Ab`；后缀是图层名的小写形式。
+pub fn render_variant_png(data: &[u8], suffix: &str) -> Result<Vec<u8>, Error> {
+    let mut pimg = parse(data)?;
+    let suffix = suffix.trim().to_ascii_lowercase();
+    if suffix.is_empty() {
+        return Err(Error::Invalid("变体后缀为空".into()));
+    }
+    let target = pimg
+        .layers
+        .iter()
+        .position(|l| l.name.to_ascii_lowercase() == suffix)
+        .or_else(|| {
+            pimg.layers
+                .iter()
+                .position(|l| l.name.to_ascii_lowercase().ends_with(&suffix))
+        })
+        .ok_or_else(|| Error::Invalid(format!("变体不存在: {suffix}")))?;
+    // CG 差分通常由“全尺寸基础层 *a + 差分 *b/*c…”组成；只显示基础层会让
+    // 差分丢失，显示全部又会把多种差分叠在一起，所以固定选基础层 + 当前差分。
+    let base = suffix
+        .chars()
+        .next()
+        .map(|c| format!("{c}a"))
+        .unwrap_or_default();
+    let base_idx = pimg
+        .layers
+        .iter()
+        .position(|l| l.name.to_ascii_lowercase() == base);
+    for (i, layer) in pimg.layers.iter_mut().enumerate() {
+        layer.visible = i == target || Some(i) == base_idx;
+    }
+    let img = compose(&pimg)?;
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
+    Ok(out)
+}
+
+/// 按图层下标渲染（没有名字时的兜底）。
+pub fn render_layer_png(data: &[u8], index: usize) -> Result<Vec<u8>, Error> {
+    let mut pimg = parse(data)?;
+    if index >= pimg.layers.len() {
+        return Err(Error::Invalid(format!(
+            "图层下标越界: {index} / {}",
+            pimg.layers.len()
+        )));
+    }
+    for (i, layer) in pimg.layers.iter_mut().enumerate() {
+        layer.visible = i == index;
+    }
+    let img = compose(&pimg)?;
     let mut out = Vec::new();
     img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
     Ok(out)

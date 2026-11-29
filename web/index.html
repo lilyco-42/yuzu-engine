@@ -31,6 +31,10 @@
         <button id="title-newgame" class="btn btn-primary" data-i18n="newgame">开始游戏</button>
         <button id="title-chart" class="btn" data-i18n="chart">场景图</button>
         <button id="title-extra" class="btn" data-i18n="extra">Extra(后日谈)</button>
+        <button id="title-gallery" class="btn" data-i18n="gallery">CG 鉴赏</button>
+        <button id="title-movies" class="btn" data-i18n="movies">影片鉴赏</button>
+        <button id="title-music" class="btn" data-i18n="music">音乐鉴赏</button>
+        <button id="title-scene" class="btn" data-i18n="scene">场景回想</button>
       </div>
     </div>
     <!-- 舞台:背景 + 对话框 -->
@@ -120,6 +124,17 @@
       </section>
 
       <section class="card">
+        <h2><span data-i18n="h_gallery">鉴赏</span> <span class="badge" data-i18n="badge_extra">原作 Extra</span></h2>
+        <div class="row">
+          <button id="panel-gallery" class="btn btn-small" data-i18n="gallery">CG 鉴赏</button>
+          <button id="panel-movies" class="btn btn-small" data-i18n="movies">影片鉴赏</button>
+          <button id="panel-music" class="btn btn-small" data-i18n="music">音乐鉴赏</button>
+          <button id="panel-scene" class="btn btn-small" data-i18n="scene">场景回想</button>
+        </div>
+        <p class="meta" data-i18n="gallery_hint">CG 差分 / OP・ED 影片</p>
+      </section>
+
+      <section class="card">
         <h2 data-i18n="h_log">引擎日志</h2>
         <pre class="log" id="log"></pre>
       </section>
@@ -145,6 +160,41 @@
       <div class="save-slots" id="save-slots"></div>
       <div class="modal-actions">
         <button id="save-close" class="btn" data-i18n="close">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CG / 影片鉴赏（对齐原作 Extra） -->
+  <div class="modal" id="gallery-modal" hidden>
+    <div class="modal-box gallery-box">
+      <div class="gallery-head">
+        <h2 id="gallery-title" data-i18n="gallery_title">CG 鉴赏</h2>
+        <div class="gallery-tabs">
+          <button id="gallery-tab-cg" class="btn btn-small active" data-i18n="gallery_cg">CG</button>
+          <button id="gallery-tab-movie" class="btn btn-small" data-i18n="gallery_movies">影片</button>
+          <button id="gallery-tab-music" class="btn btn-small" data-i18n="gallery_music">音乐</button>
+          <button id="gallery-tab-scene" class="btn btn-small" data-i18n="gallery_scene">场景回想</button>
+        </div>
+        <span class="spacer"></span>
+        <button id="gallery-close" class="btn btn-small" data-i18n="close">关闭</button>
+      </div>
+      <div id="gallery-grid" class="gallery-grid"></div>
+      <div id="gallery-pager" class="gallery-pager" hidden>
+        <button id="gallery-page-prev" class="btn btn-small" data-i18n="prev_page">上一页</button>
+        <span id="gallery-page-info" class="meta"></span>
+        <button id="gallery-page-next" class="btn btn-small" data-i18n="next_page">下一页</button>
+      </div>
+      <div id="gallery-viewer" class="gallery-viewer" hidden>
+        <img id="gallery-image" alt="CG" hidden>
+        <video id="gallery-video" controls playsinline preload="metadata" hidden></video>
+        <audio id="gallery-audio" controls preload="none" hidden></audio>
+        <div class="gallery-nav">
+          <button id="gallery-back" class="btn btn-small" data-i18n="back_list">返回列表</button>
+          <button id="gallery-bgm" class="btn btn-small" data-i18n="bgm_toggle">BGM</button>
+          <button id="gallery-prev" class="btn btn-small" data-i18n="prev">上一张</button>
+          <span id="gallery-cap" class="meta"></span>
+          <button id="gallery-next" class="btn btn-small" data-i18n="next">下一张</button>
+        </div>
       </div>
     </div>
   </div>

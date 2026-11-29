@@ -9,7 +9,7 @@ pub mod decode;
 pub mod repo;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use repo::ArchiveRepo;
@@ -32,7 +32,9 @@ pub fn serve(data: impl Into<String>, web: impl Into<String>, addr: impl Into<St
         let state = Arc::new(api::AppState {
             repo: Arc::new(ArchiveRepo::new(&data)),
             web_dir: PathBuf::from(&web),
+            data_dir: PathBuf::from(&data),
             image_cache,
+            cg_index: Mutex::new(None),
         });
         let app = api::router(state);
         let listener = tokio::net::TcpListener::bind(&addr).await?;

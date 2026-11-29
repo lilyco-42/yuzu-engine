@@ -51,6 +51,12 @@ pub fn decompile_scn(data: &[u8]) -> Result<String> {
     Ok(out)
 }
 
+/// 解码 PIMG 的指定 CG 变体（`layer` 为图层名小写后缀，如 `ab`）。
+pub fn decode_image_layer(data: &[u8], layer: &str) -> Result<(Vec<u8>, &'static str)> {
+    let png = yuzu_pimg::render_variant_png(data, layer)?;
+    Ok((png, "image/png"))
+}
+
 /// 解码图像字节 → `(bytes, mime)`。TLG / PSB(pimg)解码为 PNG;
 /// WebP / PNG / JPEG / GIF 原样透传(浏览器原生渲染)。
 pub fn decode_image(data: &[u8]) -> Result<(Vec<u8>, &'static str)> {
@@ -106,6 +112,12 @@ pub fn mime_for(name: &str) -> &'static str {
         "audio/mpeg"
     } else if lower.ends_with(".wav") {
         "audio/wav"
+    } else if lower.ends_with(".mp4") {
+        "video/mp4"
+    } else if lower.ends_with(".webm") {
+        "video/webm"
+    } else if lower.ends_with(".wmv") {
+        "video/x-ms-wmv"
     } else if lower.ends_with(".tjs")
         || lower.ends_with(".txt")
         || lower.ends_with(".csv")
