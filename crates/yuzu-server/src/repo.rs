@@ -149,7 +149,14 @@ impl ArchiveRepo {
                         out.push(ManifestEntry {
                             name: p.file_name().unwrap().to_string_lossy().into_owned(),
                             file_size: m.len(),
-                            modified: m.modified().map(|t| t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)).unwrap_or(0),
+                            modified: m
+                                .modified()
+                                .map(|t| {
+                                    t.duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_secs())
+                                        .unwrap_or(0)
+                                })
+                                .unwrap_or(0),
                         });
                     }
                 }

@@ -86,10 +86,13 @@ async fn health() -> impl IntoResponse {
 /// 版本清单(热更新):引擎/服务端版本 + 各归档的大小与 mtime 指纹。
 async fn version_manifest(State(st): State<Arc<AppState>>) -> impl IntoResponse {
     let archives = st.repo.manifest();
-    (StatusCode::OK, Json(json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "archives": archives,
-    })))
+    (
+        StatusCode::OK,
+        Json(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "archives": archives,
+        })),
+    )
 }
 
 async fn list_archives(State(st): State<Arc<AppState>>) -> impl IntoResponse {
@@ -323,7 +326,8 @@ async fn cg_index(State(st): State<Arc<AppState>>) -> Response {
     let cache_path = st.data_dir.join(".yuzu-cg-index.json");
     if let Ok(bytes) = std::fs::read(&cache_path) {
         if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-            if v.get("version").and_then(serde_json::Value::as_u64) == Some(CG_INDEX_VERSION as u64) {
+            if v.get("version").and_then(serde_json::Value::as_u64) == Some(CG_INDEX_VERSION as u64)
+            {
                 *st.cg_index.lock().unwrap() = Some(v.clone());
                 return Json(v).into_response();
             }

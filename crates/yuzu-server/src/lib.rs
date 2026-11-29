@@ -15,7 +15,11 @@ use anyhow::Result;
 use repo::ArchiveRepo;
 
 /// 同步阻塞启动服务器(内建 tokio 运行时),供命令行工具调用。
-pub fn serve(data: impl Into<String>, web: impl Into<String>, addr: impl Into<String>) -> Result<()> {
+pub fn serve(
+    data: impl Into<String>,
+    web: impl Into<String>,
+    addr: impl Into<String>,
+) -> Result<()> {
     let data = data.into();
     let web = web.into();
     let addr = addr.into();
@@ -24,11 +28,9 @@ pub fn serve(data: impl Into<String>, web: impl Into<String>, addr: impl Into<St
         .build()?;
     rt.block_on(async {
         let image_cache: api::ImageCache = moka::sync::Cache::builder()
-                .max_capacity(128 * 1024 * 1024)
-                .weigher(|_k: &(String, String), v: &(Arc<Vec<u8>>, &'static str)| {
-                    v.0.len() as u32
-                })
-                .build();
+            .max_capacity(128 * 1024 * 1024)
+            .weigher(|_k: &(String, String), v: &(Arc<Vec<u8>>, &'static str)| v.0.len() as u32)
+            .build();
         let state = Arc::new(api::AppState {
             repo: Arc::new(ArchiveRepo::new(&data)),
             web_dir: PathBuf::from(&web),
@@ -43,4 +45,36 @@ pub fn serve(data: impl Into<String>, web: impl Into<String>, addr: impl Into<St
         Ok::<(), anyhow::Error>(())
     })?;
     Ok(())
+}
+
+// Blocking C ABI entry; host owns the worker process and its lifetime.
+#[no_mangle]
+pub extern "C" fn lyco_abi_version() -> u32 {
+    1
+}
+
+/// # Safety
+/// Both pointers must reference valid NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn lyco_yuzu_serve(
+    data: *const std::ffi::c_char,
+    web: *const std::ffi::c_char,
+    port: u16,
+) -> i32 {
+    if data.is_null() || web.is_null() || port == 0 {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        let Ok(data) = std::ffi::CStr::from_ptr(data).to_str() else {
+            return -1;
+        };
+        let Ok(web) = std::ffi::CStr::from_ptr(web).to_str() else {
+            return -1;
+        };
+        match serve(data, web, format!("127.0.0.1:{port}")) {
+            Ok(()) => 0,
+            Err(_) => -2,
+        }
+    })
+    .unwrap_or(-3)
 }

@@ -11,6 +11,9 @@ repository.workspace = true
 [package.metadata.binstall]
 pkg-url = "https://github.com/lilyco-42/yuzu-engine/releases/download/{version}/yuzu-server-{target}"
 pkg-fmt = "bin"
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [[bin]]
 name = "yuzu-server"
 path = "src/main.rs"
