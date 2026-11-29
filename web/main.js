@@ -2298,12 +2298,12 @@ function sizeGalleryImage() {
   if (img.hidden || viewer.hidden || $("gallery-modal").hidden) return;
   const vw = window.visualViewport?.width || innerWidth;
   const vh = window.visualViewport?.height || innerHeight;
-  const available = viewer.clientWidth || Math.max(1, vw - 32);
+  const available = viewer.clientWidth > 32 ? viewer.clientWidth : Math.max(1, vw - 32);
   const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 16 / 9;
   const width = Math.max(1, Math.floor(Math.min(available, vw - 28, Math.max(100, vh * 0.65) * ratio)));
   const height = Math.max(1, Math.round(width / ratio));
   for (const [name, value] of Object.entries({
-    display: "block", width: width + "px", height: height + "px",
+    width: width + "px", height: height + "px",
     "min-width": width + "px", "min-height": height + "px",
     "max-width": "none", "max-height": "none", flex: "0 0 auto", "object-fit": "contain"
   })) img.style.setProperty(name, value, "important");
