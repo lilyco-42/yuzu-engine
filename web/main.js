@@ -2254,18 +2254,31 @@ function showCgVariant(i) {
     if (token !== galleryLoadToken) return;
     img.classList.remove("loading");
     $("gallery-cap").textContent = galleryCapText;
+    requestAnimationFrame(() => {
+      if (token !== galleryLoadToken || $("gallery-viewer").hidden) return;
+      const rect = img.getBoundingClientRect();
+      log(`[CG] ${variant.name}: 原图 ${img.naturalWidth}×${img.naturalHeight}, 显示 ${Math.round(rect.width)}×${Math.round(rect.height)}`);
+      if (rect.width < 16 || rect.height < 16)
+        $("gallery-cap").textContent = `${galleryCapText} · 图像显示尺寸异常`;
+    });
   };
   img.onerror = () => {
     if (token !== galleryLoadToken) return;
     img.classList.remove("loading");
     $("gallery-cap").textContent = `${galleryCapText} · 加载失败`;
+    log(`[CG] ${variant.name} 加载失败: ${galleryCgUrl(variant)}`);
+    fetch(galleryCgUrl(variant), { cache: "no-store" }).then(async r => {
+      if (!r.ok) log(`[CG] HTTP ${r.status}: ${(await r.text()).slice(0,300)}`);
+      else log(`[CG] HTTP ${r.status}，图像类型 ${r.headers.get("content-type")}`);
+      if (r.body) await r.body.cancel();
+    }).catch(e => log(`[CG] 连接失败: ${e.message}`));
   };
   img.src = galleryCgUrl(variant);
   $("gallery-cap").textContent = `${galleryCapText} · ${t("loading_img")}`;
   $("gallery-prev").disabled = n <= 1;
   $("gallery-next").disabled = n <= 1;
   // 预加载下一张：后端 Moka 命中后，点「下一张」基本即时。
-  if (n > 1) {
+  if (n > 1 && !matchMedia("(pointer: coarse)").matches) {
     const next = new Image();
     next.src = galleryCgUrl(group.variants[(galleryState.variant + 1) % n]);
   }

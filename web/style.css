@@ -613,3 +613,28 @@ select:focus-visible, input[type="search"]:focus-visible { outline: none; border
   .stage { width: min(100%, calc((100dvh - 70px) * 16 / 9)); max-height: none; align-self: center; }
   .dialogue-box { max-height: 65%; overflow: auto; }
 }
+
+/* Give replaced elements a definite viewport instead of relying on intrinsic
+   sizing inside nested flex/overflow containers (Android WebView). */
+.gallery-viewer { width: 100%; min-width: 0; }
+.gallery-viewer #gallery-image:not([hidden]),
+.gallery-viewer #gallery-video:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  min-height: 1px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+.gallery-nav { flex: 0 0 auto; }
+@media (max-width: 719px) and (orientation: portrait) {
+  .gallery-head h2 { flex: 1 1 auto; }
+  .gallery-tabs { order: 2; width: 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .gallery-tabs .btn { padding: 8px 4px; letter-spacing: 0; min-width: 0; }
+  .gallery-nav { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+  .gallery-nav .btn { min-width: 0; padding: 8px 4px; }
+  .gallery-nav #gallery-cap { grid-column: 1 / -1; grid-row: 2; }
+  .gallery-viewer #gallery-image:not([hidden]),
+  .gallery-viewer #gallery-video:not([hidden]) { max-height: none; }
+}
