@@ -425,7 +425,7 @@ async function main() {
     if (el) el.hidden = true;
   }
   $("engine-version").textContent = version();
-  log(`引擎 ${version()} 就绪`);
+  log(`引擎 ${version()} 就绪 · Web UI r5`);
   // 兜底:任何未处理拒绝都打进日志面板(而非只出现在控制台)
   window.addEventListener("unhandledrejection", (ev) => {
     const reason = ev?.reason;
@@ -2291,6 +2291,26 @@ function openCgGroup(i) {
   showCgVariant(0);
 }
 
+// Use concrete CSS pixels rather than nested percentage/intrinsic sizing.
+function sizeGalleryImage() {
+  const img = $("gallery-image");
+  const viewer = $("gallery-viewer");
+  if (img.hidden || viewer.hidden || $("gallery-modal").hidden) return;
+  const vw = window.visualViewport?.width || innerWidth;
+  const vh = window.visualViewport?.height || innerHeight;
+  const available = viewer.clientWidth || Math.max(1, vw - 32);
+  const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 16 / 9;
+  const width = Math.max(1, Math.floor(Math.min(available, vw - 28, Math.max(100, vh * 0.65) * ratio)));
+  const height = Math.max(1, Math.round(width / ratio));
+  for (const [name, value] of Object.entries({
+    display: "block", width: width + "px", height: height + "px",
+    "min-width": width + "px", "min-height": height + "px",
+    "max-width": "none", "max-height": "none", flex: "0 0 auto", "object-fit": "contain"
+  })) img.style.setProperty(name, value, "important");
+}
+window.addEventListener("resize", sizeGalleryImage);
+window.visualViewport?.addEventListener("resize", sizeGalleryImage);
+
 function showCgVariant(i) {
   const group = galleryState.groups?.[galleryState.group];
   if (!group || !group.variants.length) return;
@@ -2300,17 +2320,24 @@ function showCgVariant(i) {
   const img = $("gallery-image");
   const token = ++galleryLoadToken;
   galleryCapText = `${group.id} · ${galleryState.variant + 1}/${n} · ${variant.name}`;
+  sizeGalleryImage();
   img.classList.add("loading");
   img.onload = () => {
     if (token !== galleryLoadToken) return;
     img.classList.remove("loading");
+    sizeGalleryImage();
     $("gallery-cap").textContent = galleryCapText;
     requestAnimationFrame(() => {
       if (token !== galleryLoadToken || $("gallery-viewer").hidden) return;
       const rect = img.getBoundingClientRect();
       log(`[CG] ${variant.name}: 原图 ${img.naturalWidth}×${img.naturalHeight}, 显示 ${Math.round(rect.width)}×${Math.round(rect.height)}`);
-      if (rect.width < 16 || rect.height < 16)
+      if (rect.width < 16 || rect.height < 16) {
         $("gallery-cap").textContent = `${galleryCapText} · 图像显示尺寸异常`;
+        log("[CG 布局] " + [img, $("gallery-viewer"), $("gallery-modal").firstElementChild, $("gallery-modal")].map(el => {
+          const r = el.getBoundingClientRect(), c = getComputedStyle(el);
+          return `${el.id || el.className}: ${r.width}×${r.height} display=${c.display} width=${c.width} height=${c.height} transform=${c.transform}`;
+        }).join(" | "));
+      }
     });
   };
   img.onerror = () => {
