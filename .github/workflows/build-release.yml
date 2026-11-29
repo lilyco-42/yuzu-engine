@@ -37,6 +37,17 @@ jobs:
       - name: Build workspace (release)
         run: cargo build --release --locked -p yuzu-cli -p yuzu-server
 
+      - name: Verify release binary versions
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -e
+          version="${GITHUB_REF_NAME#v}"
+          for b in yuzu-cli yuzu-server; do
+            actual=$("target/release/$b" --version)
+            test "$actual" = "$b $version"
+          done
+
       - name: Prepare artifacts
         shell: bash
         run: |

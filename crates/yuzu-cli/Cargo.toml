@@ -1,7 +1,7 @@
 [package]
 name = "yuzu-cli"
 description = "Project2 引擎命令行工具(psb/scn/pimg/xp3 检视与提取)"
-version = "0.1.3"           # 独立于 workspace 版本,以发布带 binstall metadata 的新版
+version = "0.1.4"           # 独立于 workspace 版本,以发布带 binstall metadata 的新版
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -31,4 +31,4 @@ yuzu-tlg = { path = "../yuzu-tlg", version = "0.1.0" }
 yuzu-xp3 = { path = "../yuzu-xp3", version = "0.1.0" }
 yuzu-kag = { path = "../yuzu-kag", version = "0.1.0" }
 yuzu-engine = { path = "../yuzu-engine", version = "0.1.0" }
-yuzu-server = { path = "../yuzu-server", version = "0.1.0" }
+yuzu-server = { path = "../yuzu-server", version = "0.1.4" }
