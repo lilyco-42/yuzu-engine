@@ -440,6 +440,7 @@ async function main() {
   $("title-chart").addEventListener("click", () => {
     $("title-screen").hidden = true;
     ensureSceneChart();
+    document.querySelector(".mobile-panel").open = true;
     $("chapter-select").scrollIntoView({ behavior: "smooth" });
   });
   $("title-extra").addEventListener("click", () => log("[Extra] 后日谈章节需通关解锁(场景图可选)"));
