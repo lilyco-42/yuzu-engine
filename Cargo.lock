@@ -2621,6 +2621,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuzu-rgss3-runtime"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
+name = "yuzu-rgss3-server"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "yuzu-rgss3-runtime",
+ "yuzu-rgss3a",
+]
+
+[[package]]
+name = "yuzu-rgss3a"
+version = "0.1.0"
+
+[[package]]
 name = "yuzu-scn"
 version = "0.1.0"
 dependencies = [

@@ -12,6 +12,9 @@ members = [
     "crates/yuzu-server",
     "crates/yuzu-kag",
     "crates/yuzu-lilyco",
+    "crates/yuzu-rgss3a",
+    "crates/yuzu-rgss3-runtime",
+    "crates/yuzu-rgss3-server",
 ]
 
 [workspace.package]

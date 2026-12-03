@@ -1,0 +1,16 @@
+[package]
+name = "yuzu-rgss3-server"
+description = "RGSS3 原生内核 C ABI2（Android 原生加载）：解包 + 脚本引导，纯 Rust 可 cross-compile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde_json = "1"
+yuzu-rgss3a = { path = "../yuzu-rgss3a", version = "0.1.0" }
+yuzu-rgss3-runtime = { path = "../yuzu-rgss3-runtime", version = "0.1.0" }
