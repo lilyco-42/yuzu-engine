@@ -638,3 +638,22 @@ select:focus-visible, input[type="search"]:focus-visible { outline: none; border
   .gallery-viewer #gallery-image:not([hidden]),
   .gallery-viewer #gallery-video:not([hidden]) { max-height: none; }
 }
+
+/* Android WebView may resolve a flex item's percentage width against a
+   collapsed intrinsic containing block. Use the viewport for mobile sizing. */
+@media (max-width: 719px) {
+  .layout { width: 100%; min-width: 0; }
+  .stage {
+    box-sizing: border-box;
+    width: calc(100vw - 16px);
+    min-width: calc(100vw - 16px);
+    flex: 0 0 auto;
+    align-self: center;
+  }
+}
+@media (max-width: 719px) and (orientation: portrait) {
+  .stage { padding-top: calc((100vw - 16px) * 0.5625); min-height: 180px; }
+}
+@media (max-width: 719px) and (orientation: landscape) {
+  .stage { min-width: 0; width: min(calc(100vw - 16px), calc(max(180px, 100vh - 70px) * 16 / 9)); }
+}
