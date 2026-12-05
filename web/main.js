@@ -425,7 +425,7 @@ async function main() {
     if (el) el.hidden = true;
   }
   $("engine-version").textContent = version();
-  log(`引擎 ${version()} 就绪 · Web UI r5`);
+  log(`引擎 ${version()} 就绪 · Web UI r6`);
   // 兜底:任何未处理拒绝都打进日志面板(而非只出现在控制台)
   window.addEventListener("unhandledrejection", (ev) => {
     const reason = ev?.reason;
