@@ -475,9 +475,13 @@ async function main() {
   $("title-newgame").addEventListener("click", async () => {
     try {
       $("title-screen").hidden = true;
-      await ensureSceneChart();
-      await playChapter("s001");
+      if (await playChapter("s001")) return;
+      const entry = scenes.find(scene => scene.label === "*start")
+        ?? scenes.find(scene => scene.steps.some(step => step.type === "dialogue"));
+      if (!entry) throw new Error("当前归档中没有可播放的开场剧本");
+      await playScene(entry.label);
     } catch (e) {
+      $("title-screen").hidden = false;
       log("[错误] 开始游戏失败:", e?.message || e);
       console.error(e);
     }
@@ -1118,16 +1122,15 @@ async function playChapter(id) {
   const ch = chapters.find((x) => x.id === id);
   const file = idToFile?.[id];
   if (!ch || !file || !ch.entry) {
-    log(`[错误] 章节 ${id} 入口未知`);
-    return;
+    log(`[提示] 章节 ${id} 入口未知`);
+    return false;
   }
   log(`▶ 场景图 → ${ch.chapter} ${ch.title} (${file})`);
   const loaded = await loadSceneFile(file);
-  if (loaded) {
-    const s = scenes.find((x) => x.label === ch.entry);
-    if (s) playScene(s.label);
-    else if (loaded[0]) playScene(loaded[0].label);
-  }
+  const entry = loaded?.find(scene => scene.label === ch.entry) ?? loaded?.[0];
+  if (!entry) return false;
+  await playScene(entry.label);
+  return true;
 }
 
 async function findBranches(selScene) {

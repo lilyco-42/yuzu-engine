@@ -1,0 +1,11 @@
+[package]
+name = "yuzu-rgss3-runtime"
+description = "RGSS3 跨平台运行时内核：Ruby Marshal 脚本解包 + 可插拔 Ruby 执行后端 + 首帧渲染"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2 = "1"
